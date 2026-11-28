@@ -11,8 +11,9 @@ Windows, один файл, установка не нужна. Что ново�
 ## Что умеет
 
 - **Драфт.** Сам видит выбранных героев на экране, показывает прогноз победы и предлагает контрпики. В ручном драфте нажми номер позиции в колонке Radiant или Dire, чтобы выбрать сторону.
-- **Баны.** Читает забаненных героев с сетки выбора и отмечает их в подсказках (экран 1920×1080).
+- **Баны.** Распознаёт на экране 1920×1080 как пользовательскую сетку, так и «Атрибуты». Отмечает забаненных героев в подсказках.
 - **Билд в игре.** Нетворс и цель для твоего ранга, предметы сильных игроков к текущей минуте, раскачка, таланты и начальный закуп.
+- **Против их состава.** До пяти предметов с учётом твоего героя, позиции и противников. Наведи курсор на предмет, чтобы узнать, чем он поможет. Контрпредметы подобраны по [таблице Dota2.ru](https://dota2.ru/faq/221-tablica-kontrpikov-dota-2-kak-zakontrit-kazdogo-geroa-v-dote/).
 - **Не мешает игре.** Окно не забирает клавиатуру; показать и спрятать его — горячая клавиша (по умолчанию Insert).
 
 ## Как начать
@@ -68,6 +69,8 @@ Windows, один файл, установка не нужна. Что ново�
 ## English
 
 Draft Helper is an overlay for Dota 2. During the draft it estimates each team's win probability, recommends five picks and explains them. Click a position number in either team column to set your side and role. In the game it shows a build for your hero.
+
+The build page suggests up to five items for your hero and position against the enemy lineup. Hover over an item to see why it fits. Matchups are based on the [Dota2.ru counterpick guide](https://dota2.ru/faq/221-tablica-kontrpikov-dota-2-kak-zakontrit-kazdogo-geroa-v-dote/).
 
 **[⬇ Download Draft Helper.exe](https://github.com/zurcsed/dota-draft-stats/releases/latest/download/Draft.Helper.exe)** — Windows, single file, no installation. Turn on "Borderless window" in Dota 2.
 
