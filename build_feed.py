@@ -63,9 +63,8 @@ def _write(path, raw):
 
 def publish_draft_prediction(folder, get):
     filename = draft_prediction.FILENAME
-    server_url = data.BACKUP_FEED.rsplit("/", 1)[0] + "/" + filename
     best, newest = None, 0
-    for url in (server_url, data.feed_file_url(filename)):
+    for url in (draft_prediction.BACKUP_URL, data.feed_file_url(filename)):
         raw = get(url)
         model = draft_prediction.parse(raw, weekly=True)
         if model and model.fetched_at > newest:
@@ -80,15 +79,20 @@ def build_files(statistics, folder, now=None, get=None):
     now = now or time.time()
     get = get or _get_json
     published = get(data.feed_file_url("builds.json"))
+    if not (isinstance(published, dict) and published.get("format") == builds.FORMAT
+            and builds.valid_builds(published)):
+        published = None
     # the job runs every RUN_EVERY: waiting for a full day missed the run after it, so builds were ~30 hours old
-    if published and published.get("format") == builds.FORMAT and now - published["fetched_at"] < builds.REFRESH - RUN_EVERY:
+    if published and now - published["fetched_at"] < builds.REFRESH - RUN_EVERY:
         fresh = published  # rebuilt less than a day ago
     else:
         try:
             fresh = builds.fetch(statistics.positions)
+            if not builds.valid_builds(fresh):
+                raise ValueError("the fetched builds contain no usable data")
         except Exception as e:  # STRATZ down and so on
             print(f"builds: {e}", file=sys.stderr)
-            fresh = published if published and published.get("format") == builds.FORMAT else None
+            fresh = published
     if fresh:
         _write(folder / "builds.json", fresh)
     pro = get(os.environ.get("PROTRACKER_URL") or PROTRACKER_URL)

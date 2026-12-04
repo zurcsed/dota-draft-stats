@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -265,26 +266,39 @@ def download_shared(name, path, file_format, have_at=0, check=None):
     raise error
 
 
-def download_newer(url, path, file_format, have_at=0, check=None, strict=False):
+def download_newer(url, path, file_format, have_at=0, check=None, strict=False, *, https_only=False):
     """Save the JSON file at `url` to `path` when it has `file_format` and is newer ("fetched_at") than
     `have_at`; True if it did. A file of another format (a newer program's) is left alone. `check(path)`
-    reads the downloaded copy back: a file it can't read (None or an error) replaces nothing."""
+    reads the downloaded copy back: a file it can't read (None or an error) replaces nothing.
+    In strict mode the caller can distinguish a valid unchanged file from a failed source."""
+    if https_only and not url.startswith("https://"):
+        raise ValueError("the draft model requires HTTPS")
     request = urllib.request.Request(url, headers={"User-Agent": "dota-draft-helper", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(request, timeout=120) as resp:
+        if https_only and not resp.geturl().startswith("https://"):
+            raise ValueError("the draft model requires HTTPS after redirects")
         raw = json.load(resp)
     if not isinstance(raw, dict) or raw.get("format") != file_format:
         if strict:
             raise ValueError("файл данных другой версии — обнови программу")
         return False
-    if raw.get("fetched_at", 0) <= have_at:
+    stamp = raw.get("fetched_at")
+    if type(stamp) not in (int, float) or not 0 < stamp <= 253402300799:
+        raise ValueError(f"{url}: invalid publication date")
+    if stamp <= have_at and not (strict and check):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(raw), encoding="utf-8")
-    if check and check(tmp) is None:
-        tmp.unlink()
-        raise ValueError(f"{url}: the file can't be read, the old copy stays")
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as handle:
+        tmp = Path(handle.name)
+    try:
+        tmp.write_text(json.dumps(raw), encoding="utf-8")
+        if check and check(tmp) is None:
+            raise ValueError(f"{url}: the file can't be read, the old copy stays")
+        if stamp <= have_at:
+            return False
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return True
 
 

@@ -227,26 +227,83 @@ def save(builds, path=BUILDS_FILE):
 
 
 def load(path=None):
-    """The saved builds with integer keys again (the own download, else the copy inside the exe), or None.
-    A file that can't be read whole (another format, a part missing) is passed over for the next one."""
+    """Load one validated file, or the newest valid copy from cache and bundle."""
     def ints(value):
         if isinstance(value, dict):
             return {int(k) if k.lstrip("-").isdigit() else k: ints(v) for k, v in value.items()}
         return value
 
-    for candidate in [path] if path else [BUILDS_FILE, BUNDLED_FILE]:
-        try:
-            raw = json.loads(Path(candidate).read_text(encoding="utf-8"))
-            if raw.get("format") != FORMAT:
-                continue
-            for key in ("items", "abilities", "talents", "heroes"):
-                if not isinstance(raw[key], dict):
-                    raise TypeError(key)
-                raw[key] = ints(raw[key])
-            return raw
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            continue
-    return None
+    if path is None:
+        return max(filter(None, (load(BUILDS_FILE), load(BUNDLED_FILE))),
+                   key=lambda raw: raw["fetched_at"], default=None)
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if raw.get("format") != FORMAT or not valid_builds(raw):
+            return None
+        return ints(raw)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+
+def valid_builds(raw):
+    stamp = raw.get("fetched_at")
+    if type(stamp) not in (int, float) or not 0 < stamp <= 253402300799:
+        return False
+    for key in ("items", "abilities", "talents", "heroes"):
+        if not isinstance(raw.get(key), dict):
+            return False
+    if not raw["heroes"] or not raw["items"]:
+        return False
+    if not all(isinstance(item, list) and len(item) >= 4 and isinstance(item[0], str)
+               and _number(item[2]) and (isinstance(item[1], str) or item[1] is None and not item[2])
+               and isinstance(item[3], list) and all(type(part) is int for part in item[3])
+               and (len(item) == 4 or type(item[4]) in (int, bool))
+               for item in raw["items"].values()):
+        return False
+    if not all(isinstance(ability, list) and len(ability) >= 3 and isinstance(ability[0], str)
+               and isinstance(ability[1], str) for ability in raw["abilities"].values()):
+        return False
+    if not all(isinstance(talents, list) and all(type(t) is int for t in talents)
+               for talents in raw["talents"].values()):
+        return False
+    has_build = False
+    for hero, positions in raw["heroes"].items():
+        if not str(hero).isdecimal() or int(hero) <= 0 or not isinstance(positions, dict):
+            return False
+        for role, entry in positions.items():
+            if not isinstance(entry, dict) or str(role) not in {"1", "2", "3", "4", "5"}:
+                return False
+            if type(entry.get("matches")) is not int or entry["matches"] < 0:
+                return False
+            if not all(isinstance(entry.get(key), dict) for key in KINDS):
+                return False
+            for key, width in (("boots", 3), ("items", 3), ("talents", 2)):
+                for item, row in entry[key].items():
+                    if not str(item).isdecimal() or not _numeric_row(row, width):
+                        return False
+                    if key == "boots" and (len(row) != 3 or item not in raw["items"]):
+                        return False
+                    has_build |= row[0] > 0
+            for key in ("start", "skills", "first"):
+                for item, rows in entry[key].items():
+                    if not str(item).isdecimal() or not isinstance(rows, dict) or not rows:
+                        return False
+                    if not all(str(n).isdecimal() and _numeric_row(row, 2) and len(row) == 2 for n, row in rows.items()):
+                        return False
+                    has_build |= any(row[0] > 0 for row in rows.values())
+            curves = entry.get("networth", {})
+            if not isinstance(curves, dict) or not all(isinstance(rows, list) and all(
+                    _numeric_row(row, 3) and len(row) == 3 for row in rows) for rows in curves.values()):
+                return False
+    return has_build
+
+
+def _numeric_row(row, width):
+    return isinstance(row, list) and len(row) >= width and all(_number(x) for x in row)
+
+
+def _number(value):
+    return type(value) in (int, float) and -float("inf") < value < float("inf")
 
 
 def describe(builds, hero, position):
@@ -296,6 +353,8 @@ def main():
         return
     hero_data = data.load_cache()
     builds = fetch(hero_data.positions, lambda n, total: print(f"\r{n}/{total}", end="", flush=True))
+    if not valid_builds(builds):
+        raise SystemExit("The fetched builds contain no usable data")
     save(builds)
     print(f"\n{len(builds['heroes'])} heroes -> {BUILDS_FILE}")
 

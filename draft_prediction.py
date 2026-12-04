@@ -7,6 +7,7 @@ from pathlib import Path
 
 import paths
 FILENAME = "draft_prediction.json"
+BACKUP_URL = "https://drafthelper.ru/" + FILENAME
 FORMAT = 1
 MODEL_FILE = paths.CACHE / FILENAME
 BUNDLED_FILE = paths.BUNDLED / "data" / FILENAME
@@ -52,24 +53,30 @@ class DraftPrediction:
             return None
         return probability(self.intercept + self.strength * advantage)
 
-    def recommend(self, data, allies, enemies, allowed, unavailable, top):
-        from scoring import MIN_GAMES, Recommendation
+    def recommend(self, data, allies, enemies, allowed, unavailable, top, *, position=None, partner=None):
+        from scoring import MIN_GAMES, Recommendation, lane_synergy
 
         picks = []
         for hero in allowed - unavailable:
-            if not (allies or enemies):
+            if not (allies or enemies or partner):
                 games, wins = self.base.get(hero, (0, 0))
                 if games >= MIN_GAMES:
                     picks.append(Recommendation(hero, data.name(hero), wins / games, games))
                 continue
             counters = self._reasons(self.matchups, hero, enemies, data, adjusted=bool(self.base))
+            if self.base and len(counters) != len(enemies):
+                continue
+            lane = lane_synergy(data, hero, position, partner) if partner else None
+            if partner and lane is None:
+                continue
             synergies = self._reasons(self.synergy, hero, allies, data)
-            if counters or synergies:
+            if counters or synergies or lane:
                 counter = sum(row[0] for row in counters) if counters else None
-                score = (counter or 0) + sum(row[0] for row in synergies)
-                games = sum(row[2] for row in counters + synergies)
+                lane_reason = (lane[0], data.name(partner), lane[1], lane[2]) if lane else None
+                score = (counter or 0) + sum(row[0] for row in synergies) + (lane[0] if lane else 0)
+                games = sum(row[2] for row in counters + synergies) + (lane[1] if lane else 0)
                 picks.append(Recommendation(hero, data.name(hero), score, games, counters,
-                                            counter, synergies=synergies))
+                                            counter, lane_reason, synergies=synergies))
         return sorted(picks, key=lambda pick: (-pick.score, -pick.games, pick.hero_id))[:top]
 
     def _reasons(self, table, hero, others, data, *, adjusted=False):
