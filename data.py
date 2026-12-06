@@ -30,7 +30,7 @@ RUNNING_WEEK_TTL = 6 * 3600  # the running week keeps filling up
 # the shared feed (GitHub Pages); DRAFT_HELPER_FEED overrides it (e.g. a file:// URL for tests)
 FEED_URL = "https://zurcsed.github.io/dota-draft-stats/stats.json"  # feed-repo/ on GitHub
 FEED_TTL = 2 * 3600  # the feed is rebuilt every 6 hours; checking every 2 is cheap (one ~350 KB file)
-BACKUP_FEED = "http://62.109.7.63:8080/stats.json"
+BACKUP_FEED = "https://drafthelper.ru/stats.json"
 REQUEST_PAUSE = 1.1  # free tier allows 60 requests per minute
 VALVE_FILE = paths.CACHE / "valve_stats.json"  # written by valve_export.py
 VALVE_MAX_AGE = 3 * 24 * 3600  # the newest match in it may be this old, else STRATZ's numbers stay
@@ -260,7 +260,8 @@ def download_shared(name, path, file_format, have_at=0, check=None):
     error = None
     for url in feed_candidates(feed_file_url(name + ".json")):
         try:
-            return download_newer(url, path, file_format, have_at, check, strict=True)
+            return download_newer(url, path, file_format, have_at, check, strict=True,
+                                  https_only=url.startswith("https://"))
         except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
             error = e
     raise error
@@ -316,6 +317,8 @@ def _save(raw):
 def _download_feed(url):
     request = urllib.request.Request(url, headers={"User-Agent": "dota-draft-helper", "Cache-Control": "no-cache"})
     with urllib.request.urlopen(request, timeout=60) as resp:
+        if url.startswith("https://") and not resp.geturl().startswith("https://"):
+            raise ValueError("the statistics feed requires HTTPS after redirects")
         raw = json.load(resp)
     if raw.get("format") != CACHE_FORMAT:
         raise ValueError("файл статистики другой версии — обнови программу")

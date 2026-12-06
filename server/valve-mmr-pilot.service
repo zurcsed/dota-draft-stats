@@ -1,0 +1,15 @@
+[Unit]
+Description=Sample public 7000+ MMR Dota matches
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=collector
+WorkingDirectory=/opt/dota-collector
+EnvironmentFile=/etc/dota-collector.env
+EnvironmentFile=-/etc/dota-mmr-pilot.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m server.mmr_pilot
+Nice=10
+MemoryMax=64M
+TimeoutStartSec=90

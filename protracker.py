@@ -138,7 +138,7 @@ def fetch(progress=None, pause=PAUSE, path=FILE, sleep=time.sleep, stop=None):
     A build the site keeps refusing keeps its old copy (and is in "refused"). "fetched_at" becomes new only when
     every build was asked: a run that died or was stopped (`stop()` true, e.g. the night is over) keeps the old
     date, so the next night goes on (it used to look done for a week with half the heroes)."""
-    old = load(path) or {}  # a refused build keeps its last copy
+    old = load(path, checkpoint=True) or {}  # a refused build keeps its last copy
     started = time.time()
     result = {"format": FORMAT, "fetched_at": old.get("fetched_at", 0), "source": SOURCE, "source_url": SOURCE_URL,
               "attribution": ATTRIBUTION, "heroes": old.get("heroes", {}), "refused": [],
@@ -198,19 +198,63 @@ def due(saved, now=None):
             or bool(saved.get("refused") or saved.get("pending") or saved.get("incomplete")))
 
 
-def load(path=None):
-    """The saved builds with number keys again (the own download, else the copy inside the exe), or None.
-    A file that can't be read whole (another format, no heroes) is passed over for the next one."""
-    for candidate in [path] if path else [FILE, BUNDLED_FILE]:
-        try:
-            raw = json.loads(Path(candidate).read_text(encoding="utf-8"))
-            if raw.get("format") != FORMAT:
-                continue
-            raw["heroes"] = {int(h): {int(p): b for p, b in positions.items()} for h, positions in raw["heroes"].items()}
-            return raw
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            continue
-    return None
+def load(path=None, *, checkpoint=False):
+    """Load one validated file, or the newest valid copy from cache and bundle."""
+    if path is None:
+        return max(filter(None, (load(FILE), load(BUNDLED_FILE))),
+                   key=lambda raw: raw["fetched_at"], default=None)
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        if raw.get("format") != FORMAT:
+            return None
+        raw["heroes"] = {int(h): {int(p): b for p, b in positions.items()} for h, positions in raw["heroes"].items()}
+        return raw if checkpoint or valid_builds(raw) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def valid_builds(raw):
+    stamp = raw["fetched_at"]
+    if type(stamp) not in (int, float) or not 0 < stamp <= 253402300799:
+        return False
+    entries = []
+    for hero, positions in raw["heroes"].items():
+        if hero <= 0 or any(role not in range(1, 6) for role in positions):
+            return False
+        entries.extend(positions.values())
+    return bool(entries) and all(_valid_position(entry) for entry in entries) and any(
+        entry["start"] or entry["skills"] or entry["talents"] for entry in entries)
+
+
+def _valid_position(entry):
+    if not isinstance(entry, dict) or type(entry.get("games")) is not int or entry["games"] < 0:
+        return False
+    stamp = entry.get("fetched_at", 0)
+    if type(stamp) not in (int, float) or not 0 <= stamp <= 253402300799:
+        return False
+    if not all(isinstance(entry.get(key), list) for key in ("start", "skills", "talents")):
+        return False
+    for row in entry["start"]:
+        if not (isinstance(row["items"], list) and all(type(i) is int for i in row["items"])
+                and type(row["games"]) is int and (row.get("win_rate") is None or _rate(row["win_rate"]))):
+            return False
+    for row in entry["skills"]:
+        if not (isinstance(row["order"], list) and all(type(i) is int for i in row["order"])
+                and type(row["games"]) is int and _rate(row["win_rate"]) and _rate(row["share"])):
+            return False
+    for tier in entry["talents"]:
+        if type(tier["level"]) is not int or not isinstance(tier["options"], list):
+            return False
+        for option in tier["options"]:
+            if not (type(option["ability"]) is int and isinstance(option["name"], str)
+                    and (option["share"] is None or _rate(option["share"]))
+                    and (option["win_rate"] is None or _rate(option["win_rate"]))):
+                return False
+    return True
+
+
+def _rate(value):
+    return type(value) in (float, int) and 0 <= value <= 1
 
 
 def describe(build, abilities, items):
@@ -247,7 +291,7 @@ def main():
     args = sys.argv[1:]
     path = Path(args[args.index("--to") + 1]) if "--to" in args else FILE
     weekly = "--weekly" in args
-    if weekly and not due(load(path)):
+    if weekly and not due(load(path, checkpoint=True)):
         print(f"{path} is fresh, nothing refused: nothing to do")
         return
     for _ in range(PASSES if weekly else 1):

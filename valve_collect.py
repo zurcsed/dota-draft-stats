@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 
 import paths
+from server import item_samples
 
 API = "https://api.steampowered.com/IDOTA2Match_570/"
 KEY_ENV = "STEAM_API_KEY"
@@ -82,6 +83,7 @@ def open_db(path=DB_FILE):
         match_id INTEGER PRIMARY KEY, seq INTEGER, start_time INTEGER, duration INTEGER,
         lobby INTEGER, mode INTEGER, radiant_win INTEGER, radiant TEXT, dire TEXT)""")
     db.execute("CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, value INTEGER)")
+    item_samples.initialize(db)
     return db
 
 
@@ -128,6 +130,7 @@ def _walk(db, hours, log):
         seq = _get("GetMatchHistory", matches_requested=1)["matches"][0]["match_seq_num"]
     stop = time.time() + hours * 3600 if hours else None
     started, seen, kept, outage = time.time(), 0, 0, False
+    next_role_check = 0
     while stop is None or time.time() < stop:
         try:
             answer = _get("GetMatchHistoryBySequenceNum", start_at_match_seq_num=seq, matches_requested=BATCH)
@@ -151,6 +154,14 @@ def _walk(db, hours, log):
             continue
         rows = [r for r in map(row, matches) if r]
         db.executemany("INSERT OR IGNORE INTO matches VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        now = int(time.time())
+        item_samples.store(db, matches, now)
+        if now >= next_role_check:
+            next_role_check = now + 3600
+            try:
+                item_samples.import_pilot(db, paths.CACHE / "mmr_pilot.sqlite", now)
+            except sqlite3.OperationalError as exc:
+                log(f"Item roles unavailable this hour: {exc}")
         seq = _state(db, "next_seq", max(m.get("match_seq_num") or seq for m in matches) + 1)
         db.commit()
         seen, kept = seen + len(matches), kept + len(rows)
