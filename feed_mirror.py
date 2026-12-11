@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import builds
+import dark_carnival
 import data
 import freshness
 import protracker
@@ -40,12 +41,16 @@ def mirror(folder, now=None):
         except Exception as e:
             errors[name] = type(e).__name__
     stats, items, pro = read_stats(folder / "stats.json"), builds.load(folder / "builds.json"), protracker.load(folder / "protracker.json")
+    carnival = dark_carnival.load(folder / "dark_carnival.json")
     checks = []
     for name, stamp, age in (("stats", stats.fetched_at if stats else None, 36 * 3600),
                               ("builds", (items or {}).get("fetched_at"), 48 * 3600),
                               ("protracker", (pro or {}).get("fetched_at"), 8 * 86400)):
         text, warning = freshness.describe(name, stamp, age, errors.get(name), now)
         checks.append({"name": name, "fetched_at": stamp, "warning": warning, "message": text})
+    if carnival:
+        c_text, c_warn = freshness.describe("dark_carnival", carnival.get("fetched_at"), 36 * 3600, errors.get("dark_carnival"), now)
+        checks.append({"name": "dark_carnival", "fetched_at": carnival.get("fetched_at"), "warning": c_warn, "message": c_text})
     health = {"checked_at": now, "files": checks, "protracker": freshness.pro_summary(pro, now)}
     target = folder / "health.json"
     tmp = target.with_suffix(".tmp")

@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 import builds
+import dark_carnival
 import data
 import draft_prediction
 import protracker
@@ -28,6 +29,7 @@ import stratz
 
 MIN_LANE_GAMES = 100  # scoring.MIN_PAIR_GAMES: rarer lane pairs are never used (scoring.py is not in feed-repo)
 PROTRACKER_URL = "http://62.109.7.63:8080/protracker.json"  # our server (server/setup.sh); PROTRACKER_URL overrides
+CARNIVAL_URL = "http://62.109.7.63:8080/dark_carnival.json"  # daily @KSGDOTA_bot fetch on our server
 # the server exports once a day, so its newest match is up to ~a day old; older means it stopped
 VALVE_FRESH_HOURS = 36
 RUN_EVERY = 6 * 3600  # .github/workflows/feed.yml
@@ -100,7 +102,24 @@ def build_files(statistics, folder, now=None, get=None):
         pro = get(data.feed_file_url("protracker.json"))
     if pro and pro.get("format") == protracker.FORMAT and pro.get("heroes"):
         _write(folder / "protracker.json", dict(pro, attribution=protracker.ATTRIBUTION))
+    publish_dark_carnival(folder, get)
     publish_draft_prediction(folder, get)
+
+
+def publish_dark_carnival(folder, get):
+    """Publish the newest valid @KSGDOTA_bot dark_carnival.json from server, Pages, or bundled seed."""
+    best, newest = None, 0
+    for url in (os.environ.get("CARNIVAL_URL") or CARNIVAL_URL, data.feed_file_url("dark_carnival.json")):
+        raw = get(url)
+        if dark_carnival.valid_catalog(raw):
+            stamp = raw.get("fetched_at") or 0
+            if stamp >= newest:
+                best, newest = raw, stamp
+    seed = dark_carnival.load(dark_carnival.CATALOG_FILE)
+    if seed and (seed.get("fetched_at") or 0) > newest:
+        best = seed
+    if best:
+        _write(folder / "dark_carnival.json", best)
 
 
 def main(target):

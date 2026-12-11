@@ -1,0 +1,1533 @@
+[
+ {
+  "id": 1,
+  "name": "Anti-Mage",
+  "short": "antimage",
+  "npc": "npc_dota_hero_antimage",
+  "images": {
+   "horizontal": "heroes/horizontal/antimage.png",
+   "crops": "heroes/crops/antimage.png",
+   "vertical": "heroes/vertical/antimage_vert.jpg",
+   "icons": "heroes/icons/antimage.png"
+  }
+ },
+ {
+  "id": 2,
+  "name": "Axe",
+  "short": "axe",
+  "npc": "npc_dota_hero_axe",
+  "images": {
+   "horizontal": "heroes/horizontal/axe.png",
+   "crops": "heroes/crops/axe.png",
+   "vertical": "heroes/vertical/axe_vert.jpg",
+   "icons": "heroes/icons/axe.png"
+  }
+ },
+ {
+  "id": 3,
+  "name": "Bane",
+  "short": "bane",
+  "npc": "npc_dota_hero_bane",
+  "images": {
+   "horizontal": "heroes/horizontal/bane.png",
+   "crops": "heroes/crops/bane.png",
+   "vertical": "heroes/vertical/bane_vert.jpg",
+   "icons": "heroes/icons/bane.png"
+  }
+ },
+ {
+  "id": 4,
+  "name": "Bloodseeker",
+  "short": "bloodseeker",
+  "npc": "npc_dota_hero_bloodseeker",
+  "images": {
+   "horizontal": "heroes/horizontal/bloodseeker.png",
+   "crops": "heroes/crops/bloodseeker.png",
+   "vertical": "heroes/vertical/bloodseeker_vert.jpg",
+   "icons": "heroes/icons/bloodseeker.png"
+  }
+ },
+ {
+  "id": 5,
+  "name": "Crystal Maiden",
+  "short": "crystal_maiden",
+  "npc": "npc_dota_hero_crystal_maiden",
+  "images": {
+   "horizontal": "heroes/horizontal/crystal_maiden.png",
+   "crops": "heroes/crops/crystal_maiden.png",
+   "vertical": "heroes/vertical/crystal_maiden_vert.jpg",
+   "icons": "heroes/icons/crystal_maiden.png"
+  }
+ },
+ {
+  "id": 6,
+  "name": "Drow Ranger",
+  "short": "drow_ranger",
+  "npc": "npc_dota_hero_drow_ranger",
+  "images": {
+   "horizontal": "heroes/horizontal/drow_ranger.png",
+   "crops": "heroes/crops/drow_ranger.png",
+   "vertical": "heroes/vertical/drow_ranger_vert.jpg",
+   "icons": "heroes/icons/drow_ranger.png"
+  }
+ },
+ {
+  "id": 7,
+  "name": "Earthshaker",
+  "short": "earthshaker",
+  "npc": "npc_dota_hero_earthshaker",
+  "images": {
+   "horizontal": "heroes/horizontal/earthshaker.png",
+   "crops": "heroes/crops/earthshaker.png",
+   "vertical": "heroes/vertical/earthshaker_vert.jpg",
+   "icons": "heroes/icons/earthshaker.png"
+  }
+ },
+ {
+  "id": 8,
+  "name": "Juggernaut",
+  "short": "juggernaut",
+  "npc": "npc_dota_hero_juggernaut",
+  "images": {
+   "horizontal": "heroes/horizontal/juggernaut.png",
+   "crops": "heroes/crops/juggernaut.png",
+   "vertical": "heroes/vertical/juggernaut_vert.jpg",
+   "icons": "heroes/icons/juggernaut.png"
+  }
+ },
+ {
+  "id": 9,
+  "name": "Mirana",
+  "short": "mirana",
+  "npc": "npc_dota_hero_mirana",
+  "images": {
+   "horizontal": "heroes/horizontal/mirana.png",
+   "crops": "heroes/crops/mirana.png",
+   "vertical": "heroes/vertical/mirana_vert.jpg",
+   "icons": "heroes/icons/mirana.png"
+  }
+ },
+ {
+  "id": 10,
+  "name": "Morphling",
+  "short": "morphling",
+  "npc": "npc_dota_hero_morphling",
+  "images": {
+   "horizontal": "heroes/horizontal/morphling.png",
+   "crops": "heroes/crops/morphling.png",
+   "vertical": "heroes/vertical/morphling_vert.jpg",
+   "icons": "heroes/icons/morphling.png"
+  }
+ },
+ {
+  "id": 11,
+  "name": "Shadow Fiend",
+  "short": "nevermore",
+  "npc": "npc_dota_hero_nevermore",
+  "images": {
+   "horizontal": "heroes/horizontal/nevermore.png",
+   "crops": "heroes/crops/nevermore.png",
+   "vertical": "heroes/vertical/nevermore_vert.jpg",
+   "icons": "heroes/icons/nevermore.png"
+  }
+ },
+ {
+  "id": 12,
+  "name": "Phantom Lancer",
+  "short": "phantom_lancer",
+  "npc": "npc_dota_hero_phantom_lancer",
+  "images": {
+   "horizontal": "heroes/horizontal/phantom_lancer.png",
+   "crops": "heroes/crops/phantom_lancer.png",
+   "vertical": "heroes/vertical/phantom_lancer_vert.jpg",
+   "icons": "heroes/icons/phantom_lancer.png"
+  }
+ },
+ {
+  "id": 13,
+  "name": "Puck",
+  "short": "puck",
+  "npc": "npc_dota_hero_puck",
+  "images": {
+   "horizontal": "heroes/horizontal/puck.png",
+   "crops": "heroes/crops/puck.png",
+   "vertical": "heroes/vertical/puck_vert.jpg",
+   "icons": "heroes/icons/puck.png"
+  }
+ },
+ {
+  "id": 14,
+  "name": "Pudge",
+  "short": "pudge",
+  "npc": "npc_dota_hero_pudge",
+  "images": {
+   "horizontal": "heroes/horizontal/pudge.png",
+   "crops": "heroes/crops/pudge.png",
+   "vertical": "heroes/vertical/pudge_vert.jpg",
+   "icons": "heroes/icons/pudge.png"
+  }
+ },
+ {
+  "id": 15,
+  "name": "Razor",
+  "short": "razor",
+  "npc": "npc_dota_hero_razor",
+  "images": {
+   "horizontal": "heroes/horizontal/razor.png",
+   "crops": "heroes/crops/razor.png",
+   "vertical": "heroes/vertical/razor_vert.jpg",
+   "icons": "heroes/icons/razor.png"
+  }
+ },
+ {
+  "id": 16,
+  "name": "Sand King",
+  "short": "sand_king",
+  "npc": "npc_dota_hero_sand_king",
+  "images": {
+   "horizontal": "heroes/horizontal/sand_king.png",
+   "crops": "heroes/crops/sand_king.png",
+   "vertical": "heroes/vertical/sand_king_vert.jpg",
+   "icons": "heroes/icons/sand_king.png"
+  }
+ },
+ {
+  "id": 17,
+  "name": "Storm Spirit",
+  "short": "storm_spirit",
+  "npc": "npc_dota_hero_storm_spirit",
+  "images": {
+   "horizontal": "heroes/horizontal/storm_spirit.png",
+   "crops": "heroes/crops/storm_spirit.png",
+   "vertical": "heroes/vertical/storm_spirit_vert.jpg",
+   "icons": "heroes/icons/storm_spirit.png"
+  }
+ },
+ {
+  "id": 18,
+  "name": "Sven",
+  "short": "sven",
+  "npc": "npc_dota_hero_sven",
+  "images": {
+   "horizontal": "heroes/horizontal/sven.png",
+   "crops": "heroes/crops/sven.png",
+   "vertical": "heroes/vertical/sven_vert.jpg",
+   "icons": "heroes/icons/sven.png"
+  }
+ },
+ {
+  "id": 19,
+  "name": "Tiny",
+  "short": "tiny",
+  "npc": "npc_dota_hero_tiny",
+  "images": {
+   "horizontal": "heroes/horizontal/tiny.png",
+   "crops": "heroes/crops/tiny.png",
+   "vertical": "heroes/vertical/tiny_vert.jpg",
+   "icons": "heroes/icons/tiny.png"
+  }
+ },
+ {
+  "id": 20,
+  "name": "Vengeful Spirit",
+  "short": "vengefulspirit",
+  "npc": "npc_dota_hero_vengefulspirit",
+  "images": {
+   "horizontal": "heroes/horizontal/vengefulspirit.png",
+   "crops": "heroes/crops/vengefulspirit.png",
+   "vertical": "heroes/vertical/vengefulspirit_vert.jpg",
+   "icons": "heroes/icons/vengefulspirit.png"
+  }
+ },
+ {
+  "id": 21,
+  "name": "Windranger",
+  "short": "windrunner",
+  "npc": "npc_dota_hero_windrunner",
+  "images": {
+   "horizontal": "heroes/horizontal/windrunner.png",
+   "crops": "heroes/crops/windrunner.png",
+   "vertical": "heroes/vertical/windrunner_vert.jpg",
+   "icons": "heroes/icons/windrunner.png"
+  }
+ },
+ {
+  "id": 22,
+  "name": "Zeus",
+  "short": "zuus",
+  "npc": "npc_dota_hero_zuus",
+  "images": {
+   "horizontal": "heroes/horizontal/zuus.png",
+   "crops": "heroes/crops/zuus.png",
+   "vertical": "heroes/vertical/zuus_vert.jpg",
+   "icons": "heroes/icons/zuus.png"
+  }
+ },
+ {
+  "id": 23,
+  "name": "Kunkka",
+  "short": "kunkka",
+  "npc": "npc_dota_hero_kunkka",
+  "images": {
+   "horizontal": "heroes/horizontal/kunkka.png",
+   "crops": "heroes/crops/kunkka.png",
+   "vertical": "heroes/vertical/kunkka_vert.jpg",
+   "icons": "heroes/icons/kunkka.png"
+  }
+ },
+ {
+  "id": 25,
+  "name": "Lina",
+  "short": "lina",
+  "npc": "npc_dota_hero_lina",
+  "images": {
+   "horizontal": "heroes/horizontal/lina.png",
+   "crops": "heroes/crops/lina.png",
+   "vertical": "heroes/vertical/lina_vert.jpg",
+   "icons": "heroes/icons/lina.png"
+  }
+ },
+ {
+  "id": 26,
+  "name": "Lion",
+  "short": "lion",
+  "npc": "npc_dota_hero_lion",
+  "images": {
+   "horizontal": "heroes/horizontal/lion.png",
+   "crops": "heroes/crops/lion.png",
+   "vertical": "heroes/vertical/lion_vert.jpg",
+   "icons": "heroes/icons/lion.png"
+  }
+ },
+ {
+  "id": 27,
+  "name": "Shadow Shaman",
+  "short": "shadow_shaman",
+  "npc": "npc_dota_hero_shadow_shaman",
+  "images": {
+   "horizontal": "heroes/horizontal/shadow_shaman.png",
+   "crops": "heroes/crops/shadow_shaman.png",
+   "vertical": "heroes/vertical/shadow_shaman_vert.jpg",
+   "icons": "heroes/icons/shadow_shaman.png"
+  }
+ },
+ {
+  "id": 28,
+  "name": "Slardar",
+  "short": "slardar",
+  "npc": "npc_dota_hero_slardar",
+  "images": {
+   "horizontal": "heroes/horizontal/slardar.png",
+   "crops": "heroes/crops/slardar.png",
+   "vertical": "heroes/vertical/slardar_vert.jpg",
+   "icons": "heroes/icons/slardar.png"
+  }
+ },
+ {
+  "id": 29,
+  "name": "Tidehunter",
+  "short": "tidehunter",
+  "npc": "npc_dota_hero_tidehunter",
+  "images": {
+   "horizontal": "heroes/horizontal/tidehunter.png",
+   "crops": "heroes/crops/tidehunter.png",
+   "vertical": "heroes/vertical/tidehunter_vert.jpg",
+   "icons": "heroes/icons/tidehunter.png"
+  }
+ },
+ {
+  "id": 30,
+  "name": "Witch Doctor",
+  "short": "witch_doctor",
+  "npc": "npc_dota_hero_witch_doctor",
+  "images": {
+   "horizontal": "heroes/horizontal/witch_doctor.png",
+   "crops": "heroes/crops/witch_doctor.png",
+   "vertical": "heroes/vertical/witch_doctor_vert.jpg",
+   "icons": "heroes/icons/witch_doctor.png"
+  }
+ },
+ {
+  "id": 31,
+  "name": "Lich",
+  "short": "lich",
+  "npc": "npc_dota_hero_lich",
+  "images": {
+   "horizontal": "heroes/horizontal/lich.png",
+   "crops": "heroes/crops/lich.png",
+   "vertical": "heroes/vertical/lich_vert.jpg",
+   "icons": "heroes/icons/lich.png"
+  }
+ },
+ {
+  "id": 32,
+  "name": "Riki",
+  "short": "riki",
+  "npc": "npc_dota_hero_riki",
+  "images": {
+   "horizontal": "heroes/horizontal/riki.png",
+   "crops": "heroes/crops/riki.png",
+   "vertical": "heroes/vertical/riki_vert.jpg",
+   "icons": "heroes/icons/riki.png"
+  }
+ },
+ {
+  "id": 33,
+  "name": "Enigma",
+  "short": "enigma",
+  "npc": "npc_dota_hero_enigma",
+  "images": {
+   "horizontal": "heroes/horizontal/enigma.png",
+   "crops": "heroes/crops/enigma.png",
+   "vertical": "heroes/vertical/enigma_vert.jpg",
+   "icons": "heroes/icons/enigma.png"
+  }
+ },
+ {
+  "id": 34,
+  "name": "Tinker",
+  "short": "tinker",
+  "npc": "npc_dota_hero_tinker",
+  "images": {
+   "horizontal": "heroes/horizontal/tinker.png",
+   "crops": "heroes/crops/tinker.png",
+   "vertical": "heroes/vertical/tinker_vert.jpg",
+   "icons": "heroes/icons/tinker.png"
+  }
+ },
+ {
+  "id": 35,
+  "name": "Sniper",
+  "short": "sniper",
+  "npc": "npc_dota_hero_sniper",
+  "images": {
+   "horizontal": "heroes/horizontal/sniper.png",
+   "crops": "heroes/crops/sniper.png",
+   "vertical": "heroes/vertical/sniper_vert.jpg",
+   "icons": "heroes/icons/sniper.png"
+  }
+ },
+ {
+  "id": 36,
+  "name": "Necrophos",
+  "short": "necrolyte",
+  "npc": "npc_dota_hero_necrolyte",
+  "images": {
+   "horizontal": "heroes/horizontal/necrolyte.png",
+   "crops": "heroes/crops/necrolyte.png",
+   "vertical": "heroes/vertical/necrolyte_vert.jpg",
+   "icons": "heroes/icons/necrolyte.png"
+  }
+ },
+ {
+  "id": 37,
+  "name": "Warlock",
+  "short": "warlock",
+  "npc": "npc_dota_hero_warlock",
+  "images": {
+   "horizontal": "heroes/horizontal/warlock.png",
+   "crops": "heroes/crops/warlock.png",
+   "vertical": "heroes/vertical/warlock_vert.jpg",
+   "icons": "heroes/icons/warlock.png"
+  }
+ },
+ {
+  "id": 38,
+  "name": "Beastmaster",
+  "short": "beastmaster",
+  "npc": "npc_dota_hero_beastmaster",
+  "images": {
+   "horizontal": "heroes/horizontal/beastmaster.png",
+   "crops": "heroes/crops/beastmaster.png",
+   "vertical": "heroes/vertical/beastmaster_vert.jpg",
+   "icons": "heroes/icons/beastmaster.png"
+  }
+ },
+ {
+  "id": 39,
+  "name": "Queen of Pain",
+  "short": "queenofpain",
+  "npc": "npc_dota_hero_queenofpain",
+  "images": {
+   "horizontal": "heroes/horizontal/queenofpain.png",
+   "crops": "heroes/crops/queenofpain.png",
+   "vertical": "heroes/vertical/queenofpain_vert.jpg",
+   "icons": "heroes/icons/queenofpain.png"
+  }
+ },
+ {
+  "id": 40,
+  "name": "Venomancer",
+  "short": "venomancer",
+  "npc": "npc_dota_hero_venomancer",
+  "images": {
+   "horizontal": "heroes/horizontal/venomancer.png",
+   "crops": "heroes/crops/venomancer.png",
+   "vertical": "heroes/vertical/venomancer_vert.jpg",
+   "icons": "heroes/icons/venomancer.png"
+  }
+ },
+ {
+  "id": 41,
+  "name": "Faceless Void",
+  "short": "faceless_void",
+  "npc": "npc_dota_hero_faceless_void",
+  "images": {
+   "horizontal": "heroes/horizontal/faceless_void.png",
+   "crops": "heroes/crops/faceless_void.png",
+   "vertical": "heroes/vertical/faceless_void_vert.jpg",
+   "icons": "heroes/icons/faceless_void.png"
+  }
+ },
+ {
+  "id": 42,
+  "name": "Wraith King",
+  "short": "skeleton_king",
+  "npc": "npc_dota_hero_skeleton_king",
+  "images": {
+   "horizontal": "heroes/horizontal/skeleton_king.png",
+   "crops": "heroes/crops/skeleton_king.png",
+   "vertical": "heroes/vertical/skeleton_king_vert.jpg",
+   "icons": "heroes/icons/skeleton_king.png"
+  }
+ },
+ {
+  "id": 43,
+  "name": "Death Prophet",
+  "short": "death_prophet",
+  "npc": "npc_dota_hero_death_prophet",
+  "images": {
+   "horizontal": "heroes/horizontal/death_prophet.png",
+   "crops": "heroes/crops/death_prophet.png",
+   "vertical": "heroes/vertical/death_prophet_vert.jpg",
+   "icons": "heroes/icons/death_prophet.png"
+  }
+ },
+ {
+  "id": 44,
+  "name": "Phantom Assassin",
+  "short": "phantom_assassin",
+  "npc": "npc_dota_hero_phantom_assassin",
+  "images": {
+   "horizontal": "heroes/horizontal/phantom_assassin.png",
+   "crops": "heroes/crops/phantom_assassin.png",
+   "vertical": "heroes/vertical/phantom_assassin_vert.jpg",
+   "icons": "heroes/icons/phantom_assassin.png"
+  }
+ },
+ {
+  "id": 45,
+  "name": "Pugna",
+  "short": "pugna",
+  "npc": "npc_dota_hero_pugna",
+  "images": {
+   "horizontal": "heroes/horizontal/pugna.png",
+   "crops": "heroes/crops/pugna.png",
+   "vertical": "heroes/vertical/pugna_vert.jpg",
+   "icons": "heroes/icons/pugna.png"
+  }
+ },
+ {
+  "id": 46,
+  "name": "Templar Assassin",
+  "short": "templar_assassin",
+  "npc": "npc_dota_hero_templar_assassin",
+  "images": {
+   "horizontal": "heroes/horizontal/templar_assassin.png",
+   "crops": "heroes/crops/templar_assassin.png",
+   "vertical": "heroes/vertical/templar_assassin_vert.jpg",
+   "icons": "heroes/icons/templar_assassin.png"
+  }
+ },
+ {
+  "id": 47,
+  "name": "Viper",
+  "short": "viper",
+  "npc": "npc_dota_hero_viper",
+  "images": {
+   "horizontal": "heroes/horizontal/viper.png",
+   "crops": "heroes/crops/viper.png",
+   "vertical": "heroes/vertical/viper_vert.jpg",
+   "icons": "heroes/icons/viper.png"
+  }
+ },
+ {
+  "id": 48,
+  "name": "Luna",
+  "short": "luna",
+  "npc": "npc_dota_hero_luna",
+  "images": {
+   "horizontal": "heroes/horizontal/luna.png",
+   "crops": "heroes/crops/luna.png",
+   "vertical": "heroes/vertical/luna_vert.jpg",
+   "icons": "heroes/icons/luna.png"
+  }
+ },
+ {
+  "id": 49,
+  "name": "Dragon Knight",
+  "short": "dragon_knight",
+  "npc": "npc_dota_hero_dragon_knight",
+  "images": {
+   "horizontal": "heroes/horizontal/dragon_knight.png",
+   "crops": "heroes/crops/dragon_knight.png",
+   "vertical": "heroes/vertical/dragon_knight_vert.jpg",
+   "icons": "heroes/icons/dragon_knight.png"
+  }
+ },
+ {
+  "id": 50,
+  "name": "Dazzle",
+  "short": "dazzle",
+  "npc": "npc_dota_hero_dazzle",
+  "images": {
+   "horizontal": "heroes/horizontal/dazzle.png",
+   "crops": "heroes/crops/dazzle.png",
+   "vertical": "heroes/vertical/dazzle_vert.jpg",
+   "icons": "heroes/icons/dazzle.png"
+  }
+ },
+ {
+  "id": 51,
+  "name": "Clockwerk",
+  "short": "rattletrap",
+  "npc": "npc_dota_hero_rattletrap",
+  "images": {
+   "horizontal": "heroes/horizontal/rattletrap.png",
+   "crops": "heroes/crops/rattletrap.png",
+   "vertical": "heroes/vertical/rattletrap_vert.jpg",
+   "icons": "heroes/icons/rattletrap.png"
+  }
+ },
+ {
+  "id": 52,
+  "name": "Leshrac",
+  "short": "leshrac",
+  "npc": "npc_dota_hero_leshrac",
+  "images": {
+   "horizontal": "heroes/horizontal/leshrac.png",
+   "crops": "heroes/crops/leshrac.png",
+   "vertical": "heroes/vertical/leshrac_vert.jpg",
+   "icons": "heroes/icons/leshrac.png"
+  }
+ },
+ {
+  "id": 53,
+  "name": "Nature's Prophet",
+  "short": "furion",
+  "npc": "npc_dota_hero_furion",
+  "images": {
+   "horizontal": "heroes/horizontal/furion.png",
+   "crops": "heroes/crops/furion.png",
+   "vertical": "heroes/vertical/furion_vert.jpg",
+   "icons": "heroes/icons/furion.png"
+  }
+ },
+ {
+  "id": 54,
+  "name": "Lifestealer",
+  "short": "life_stealer",
+  "npc": "npc_dota_hero_life_stealer",
+  "images": {
+   "horizontal": "heroes/horizontal/life_stealer.png",
+   "crops": "heroes/crops/life_stealer.png",
+   "vertical": "heroes/vertical/life_stealer_vert.jpg",
+   "icons": "heroes/icons/life_stealer.png"
+  }
+ },
+ {
+  "id": 55,
+  "name": "Dark Seer",
+  "short": "dark_seer",
+  "npc": "npc_dota_hero_dark_seer",
+  "images": {
+   "horizontal": "heroes/horizontal/dark_seer.png",
+   "crops": "heroes/crops/dark_seer.png",
+   "vertical": "heroes/vertical/dark_seer_vert.jpg",
+   "icons": "heroes/icons/dark_seer.png"
+  }
+ },
+ {
+  "id": 56,
+  "name": "Clinkz",
+  "short": "clinkz",
+  "npc": "npc_dota_hero_clinkz",
+  "images": {
+   "horizontal": "heroes/horizontal/clinkz.png",
+   "crops": "heroes/crops/clinkz.png",
+   "vertical": "heroes/vertical/clinkz_vert.jpg",
+   "icons": "heroes/icons/clinkz.png"
+  }
+ },
+ {
+  "id": 57,
+  "name": "Omniknight",
+  "short": "omniknight",
+  "npc": "npc_dota_hero_omniknight",
+  "images": {
+   "horizontal": "heroes/horizontal/omniknight.png",
+   "crops": "heroes/crops/omniknight.png",
+   "vertical": "heroes/vertical/omniknight_vert.jpg",
+   "icons": "heroes/icons/omniknight.png"
+  }
+ },
+ {
+  "id": 58,
+  "name": "Enchantress",
+  "short": "enchantress",
+  "npc": "npc_dota_hero_enchantress",
+  "images": {
+   "horizontal": "heroes/horizontal/enchantress.png",
+   "crops": "heroes/crops/enchantress.png",
+   "vertical": "heroes/vertical/enchantress_vert.jpg",
+   "icons": "heroes/icons/enchantress.png"
+  }
+ },
+ {
+  "id": 59,
+  "name": "Huskar",
+  "short": "huskar",
+  "npc": "npc_dota_hero_huskar",
+  "images": {
+   "horizontal": "heroes/horizontal/huskar.png",
+   "crops": "heroes/crops/huskar.png",
+   "vertical": "heroes/vertical/huskar_vert.jpg",
+   "icons": "heroes/icons/huskar.png"
+  }
+ },
+ {
+  "id": 60,
+  "name": "Night Stalker",
+  "short": "night_stalker",
+  "npc": "npc_dota_hero_night_stalker",
+  "images": {
+   "horizontal": "heroes/horizontal/night_stalker.png",
+   "crops": "heroes/crops/night_stalker.png",
+   "vertical": "heroes/vertical/night_stalker_vert.jpg",
+   "icons": "heroes/icons/night_stalker.png"
+  }
+ },
+ {
+  "id": 61,
+  "name": "Broodmother",
+  "short": "broodmother",
+  "npc": "npc_dota_hero_broodmother",
+  "images": {
+   "horizontal": "heroes/horizontal/broodmother.png",
+   "crops": "heroes/crops/broodmother.png",
+   "vertical": "heroes/vertical/broodmother_vert.jpg",
+   "icons": "heroes/icons/broodmother.png"
+  }
+ },
+ {
+  "id": 62,
+  "name": "Bounty Hunter",
+  "short": "bounty_hunter",
+  "npc": "npc_dota_hero_bounty_hunter",
+  "images": {
+   "horizontal": "heroes/horizontal/bounty_hunter.png",
+   "crops": "heroes/crops/bounty_hunter.png",
+   "vertical": "heroes/vertical/bounty_hunter_vert.jpg",
+   "icons": "heroes/icons/bounty_hunter.png"
+  }
+ },
+ {
+  "id": 63,
+  "name": "Weaver",
+  "short": "weaver",
+  "npc": "npc_dota_hero_weaver",
+  "images": {
+   "horizontal": "heroes/horizontal/weaver.png",
+   "crops": "heroes/crops/weaver.png",
+   "vertical": "heroes/vertical/weaver_vert.jpg",
+   "icons": "heroes/icons/weaver.png"
+  }
+ },
+ {
+  "id": 64,
+  "name": "Jakiro",
+  "short": "jakiro",
+  "npc": "npc_dota_hero_jakiro",
+  "images": {
+   "horizontal": "heroes/horizontal/jakiro.png",
+   "crops": "heroes/crops/jakiro.png",
+   "vertical": "heroes/vertical/jakiro_vert.jpg",
+   "icons": "heroes/icons/jakiro.png"
+  }
+ },
+ {
+  "id": 65,
+  "name": "Batrider",
+  "short": "batrider",
+  "npc": "npc_dota_hero_batrider",
+  "images": {
+   "horizontal": "heroes/horizontal/batrider.png",
+   "crops": "heroes/crops/batrider.png",
+   "vertical": "heroes/vertical/batrider_vert.jpg",
+   "icons": "heroes/icons/batrider.png"
+  }
+ },
+ {
+  "id": 66,
+  "name": "Chen",
+  "short": "chen",
+  "npc": "npc_dota_hero_chen",
+  "images": {
+   "horizontal": "heroes/horizontal/chen.png",
+   "crops": "heroes/crops/chen.png",
+   "vertical": "heroes/vertical/chen_vert.jpg",
+   "icons": "heroes/icons/chen.png"
+  }
+ },
+ {
+  "id": 67,
+  "name": "Spectre",
+  "short": "spectre",
+  "npc": "npc_dota_hero_spectre",
+  "images": {
+   "horizontal": "heroes/horizontal/spectre.png",
+   "crops": "heroes/crops/spectre.png",
+   "vertical": "heroes/vertical/spectre_vert.jpg",
+   "icons": "heroes/icons/spectre.png"
+  }
+ },
+ {
+  "id": 68,
+  "name": "Ancient Apparition",
+  "short": "ancient_apparition",
+  "npc": "npc_dota_hero_ancient_apparition",
+  "images": {
+   "horizontal": "heroes/horizontal/ancient_apparition.png",
+   "crops": "heroes/crops/ancient_apparition.png",
+   "vertical": "heroes/vertical/ancient_apparition_vert.jpg",
+   "icons": "heroes/icons/ancient_apparition.png"
+  }
+ },
+ {
+  "id": 69,
+  "name": "Doom",
+  "short": "doom_bringer",
+  "npc": "npc_dota_hero_doom_bringer",
+  "images": {
+   "horizontal": "heroes/horizontal/doom_bringer.png",
+   "crops": "heroes/crops/doom_bringer.png",
+   "vertical": "heroes/vertical/doom_bringer_vert.jpg",
+   "icons": "heroes/icons/doom_bringer.png"
+  }
+ },
+ {
+  "id": 70,
+  "name": "Ursa",
+  "short": "ursa",
+  "npc": "npc_dota_hero_ursa",
+  "images": {
+   "horizontal": "heroes/horizontal/ursa.png",
+   "crops": "heroes/crops/ursa.png",
+   "vertical": "heroes/vertical/ursa_vert.jpg",
+   "icons": "heroes/icons/ursa.png"
+  }
+ },
+ {
+  "id": 71,
+  "name": "Spirit Breaker",
+  "short": "spirit_breaker",
+  "npc": "npc_dota_hero_spirit_breaker",
+  "images": {
+   "horizontal": "heroes/horizontal/spirit_breaker.png",
+   "crops": "heroes/crops/spirit_breaker.png",
+   "vertical": "heroes/vertical/spirit_breaker_vert.jpg",
+   "icons": "heroes/icons/spirit_breaker.png"
+  }
+ },
+ {
+  "id": 72,
+  "name": "Gyrocopter",
+  "short": "gyrocopter",
+  "npc": "npc_dota_hero_gyrocopter",
+  "images": {
+   "horizontal": "heroes/horizontal/gyrocopter.png",
+   "crops": "heroes/crops/gyrocopter.png",
+   "vertical": "heroes/vertical/gyrocopter_vert.jpg",
+   "icons": "heroes/icons/gyrocopter.png"
+  }
+ },
+ {
+  "id": 73,
+  "name": "Alchemist",
+  "short": "alchemist",
+  "npc": "npc_dota_hero_alchemist",
+  "images": {
+   "horizontal": "heroes/horizontal/alchemist.png",
+   "crops": "heroes/crops/alchemist.png",
+   "vertical": "heroes/vertical/alchemist_vert.jpg",
+   "icons": "heroes/icons/alchemist.png"
+  }
+ },
+ {
+  "id": 74,
+  "name": "Invoker",
+  "short": "invoker",
+  "npc": "npc_dota_hero_invoker",
+  "images": {
+   "horizontal": "heroes/horizontal/invoker.png",
+   "crops": "heroes/crops/invoker.png",
+   "vertical": "heroes/vertical/invoker_vert.jpg",
+   "icons": "heroes/icons/invoker.png"
+  }
+ },
+ {
+  "id": 75,
+  "name": "Silencer",
+  "short": "silencer",
+  "npc": "npc_dota_hero_silencer",
+  "images": {
+   "horizontal": "heroes/horizontal/silencer.png",
+   "crops": "heroes/crops/silencer.png",
+   "vertical": "heroes/vertical/silencer_vert.jpg",
+   "icons": "heroes/icons/silencer.png"
+  }
+ },
+ {
+  "id": 76,
+  "name": "Outworld Devourer",
+  "short": "obsidian_destroyer",
+  "npc": "npc_dota_hero_obsidian_destroyer",
+  "images": {
+   "horizontal": "heroes/horizontal/obsidian_destroyer.png",
+   "crops": "heroes/crops/obsidian_destroyer.png",
+   "vertical": "heroes/vertical/obsidian_destroyer_vert.jpg",
+   "icons": "heroes/icons/obsidian_destroyer.png"
+  }
+ },
+ {
+  "id": 77,
+  "name": "Lycan",
+  "short": "lycan",
+  "npc": "npc_dota_hero_lycan",
+  "images": {
+   "horizontal": "heroes/horizontal/lycan.png",
+   "crops": "heroes/crops/lycan.png",
+   "vertical": "heroes/vertical/lycan_vert.jpg",
+   "icons": "heroes/icons/lycan.png"
+  }
+ },
+ {
+  "id": 78,
+  "name": "Brewmaster",
+  "short": "brewmaster",
+  "npc": "npc_dota_hero_brewmaster",
+  "images": {
+   "horizontal": "heroes/horizontal/brewmaster.png",
+   "crops": "heroes/crops/brewmaster.png",
+   "vertical": "heroes/vertical/brewmaster_vert.jpg",
+   "icons": "heroes/icons/brewmaster.png"
+  }
+ },
+ {
+  "id": 79,
+  "name": "Shadow Demon",
+  "short": "shadow_demon",
+  "npc": "npc_dota_hero_shadow_demon",
+  "images": {
+   "horizontal": "heroes/horizontal/shadow_demon.png",
+   "crops": "heroes/crops/shadow_demon.png",
+   "vertical": "heroes/vertical/shadow_demon_vert.jpg",
+   "icons": "heroes/icons/shadow_demon.png"
+  }
+ },
+ {
+  "id": 80,
+  "name": "Lone Druid",
+  "short": "lone_druid",
+  "npc": "npc_dota_hero_lone_druid",
+  "images": {
+   "horizontal": "heroes/horizontal/lone_druid.png",
+   "crops": "heroes/crops/lone_druid.png",
+   "vertical": "heroes/vertical/lone_druid_vert.jpg",
+   "icons": "heroes/icons/lone_druid.png"
+  }
+ },
+ {
+  "id": 81,
+  "name": "Chaos Knight",
+  "short": "chaos_knight",
+  "npc": "npc_dota_hero_chaos_knight",
+  "images": {
+   "horizontal": "heroes/horizontal/chaos_knight.png",
+   "crops": "heroes/crops/chaos_knight.png",
+   "vertical": "heroes/vertical/chaos_knight_vert.jpg",
+   "icons": "heroes/icons/chaos_knight.png"
+  }
+ },
+ {
+  "id": 82,
+  "name": "Meepo",
+  "short": "meepo",
+  "npc": "npc_dota_hero_meepo",
+  "images": {
+   "horizontal": "heroes/horizontal/meepo.png",
+   "crops": "heroes/crops/meepo.png",
+   "vertical": "heroes/vertical/meepo_vert.jpg",
+   "icons": "heroes/icons/meepo.png"
+  }
+ },
+ {
+  "id": 83,
+  "name": "Treant Protector",
+  "short": "treant",
+  "npc": "npc_dota_hero_treant",
+  "images": {
+   "horizontal": "heroes/horizontal/treant.png",
+   "crops": "heroes/crops/treant.png",
+   "vertical": "heroes/vertical/treant_vert.jpg",
+   "icons": "heroes/icons/treant.png"
+  }
+ },
+ {
+  "id": 84,
+  "name": "Ogre Magi",
+  "short": "ogre_magi",
+  "npc": "npc_dota_hero_ogre_magi",
+  "images": {
+   "horizontal": "heroes/horizontal/ogre_magi.png",
+   "crops": "heroes/crops/ogre_magi.png",
+   "vertical": "heroes/vertical/ogre_magi_vert.jpg",
+   "icons": "heroes/icons/ogre_magi.png"
+  }
+ },
+ {
+  "id": 85,
+  "name": "Undying",
+  "short": "undying",
+  "npc": "npc_dota_hero_undying",
+  "images": {
+   "horizontal": "heroes/horizontal/undying.png",
+   "crops": "heroes/crops/undying.png",
+   "vertical": "heroes/vertical/undying_vert.jpg",
+   "icons": "heroes/icons/undying.png"
+  }
+ },
+ {
+  "id": 86,
+  "name": "Rubick",
+  "short": "rubick",
+  "npc": "npc_dota_hero_rubick",
+  "images": {
+   "horizontal": "heroes/horizontal/rubick.png",
+   "crops": "heroes/crops/rubick.png",
+   "vertical": "heroes/vertical/rubick_vert.jpg",
+   "icons": "heroes/icons/rubick.png"
+  }
+ },
+ {
+  "id": 87,
+  "name": "Disruptor",
+  "short": "disruptor",
+  "npc": "npc_dota_hero_disruptor",
+  "images": {
+   "horizontal": "heroes/horizontal/disruptor.png",
+   "crops": "heroes/crops/disruptor.png",
+   "vertical": "heroes/vertical/disruptor_vert.jpg",
+   "icons": "heroes/icons/disruptor.png"
+  }
+ },
+ {
+  "id": 88,
+  "name": "Nyx Assassin",
+  "short": "nyx_assassin",
+  "npc": "npc_dota_hero_nyx_assassin",
+  "images": {
+   "horizontal": "heroes/horizontal/nyx_assassin.png",
+   "crops": "heroes/crops/nyx_assassin.png",
+   "vertical": "heroes/vertical/nyx_assassin_vert.jpg",
+   "icons": "heroes/icons/nyx_assassin.png"
+  }
+ },
+ {
+  "id": 89,
+  "name": "Naga Siren",
+  "short": "naga_siren",
+  "npc": "npc_dota_hero_naga_siren",
+  "images": {
+   "horizontal": "heroes/horizontal/naga_siren.png",
+   "crops": "heroes/crops/naga_siren.png",
+   "vertical": "heroes/vertical/naga_siren_vert.jpg",
+   "icons": "heroes/icons/naga_siren.png"
+  }
+ },
+ {
+  "id": 90,
+  "name": "Keeper of the Light",
+  "short": "keeper_of_the_light",
+  "npc": "npc_dota_hero_keeper_of_the_light",
+  "images": {
+   "horizontal": "heroes/horizontal/keeper_of_the_light.png",
+   "crops": "heroes/crops/keeper_of_the_light.png",
+   "vertical": "heroes/vertical/keeper_of_the_light_vert.jpg",
+   "icons": "heroes/icons/keeper_of_the_light.png"
+  }
+ },
+ {
+  "id": 91,
+  "name": "Io",
+  "short": "wisp",
+  "npc": "npc_dota_hero_wisp",
+  "images": {
+   "horizontal": "heroes/horizontal/wisp.png",
+   "crops": "heroes/crops/wisp.png",
+   "vertical": "heroes/vertical/wisp_vert.jpg",
+   "icons": "heroes/icons/wisp.png"
+  }
+ },
+ {
+  "id": 92,
+  "name": "Visage",
+  "short": "visage",
+  "npc": "npc_dota_hero_visage",
+  "images": {
+   "horizontal": "heroes/horizontal/visage.png",
+   "crops": "heroes/crops/visage.png",
+   "vertical": "heroes/vertical/visage_vert.jpg",
+   "icons": "heroes/icons/visage.png"
+  }
+ },
+ {
+  "id": 93,
+  "name": "Slark",
+  "short": "slark",
+  "npc": "npc_dota_hero_slark",
+  "images": {
+   "horizontal": "heroes/horizontal/slark.png",
+   "crops": "heroes/crops/slark.png",
+   "vertical": "heroes/vertical/slark_vert.jpg",
+   "icons": "heroes/icons/slark.png"
+  }
+ },
+ {
+  "id": 94,
+  "name": "Medusa",
+  "short": "medusa",
+  "npc": "npc_dota_hero_medusa",
+  "images": {
+   "horizontal": "heroes/horizontal/medusa.png",
+   "crops": "heroes/crops/medusa.png",
+   "vertical": "heroes/vertical/medusa_vert.jpg",
+   "icons": "heroes/icons/medusa.png"
+  }
+ },
+ {
+  "id": 95,
+  "name": "Troll Warlord",
+  "short": "troll_warlord",
+  "npc": "npc_dota_hero_troll_warlord",
+  "images": {
+   "horizontal": "heroes/horizontal/troll_warlord.png",
+   "crops": "heroes/crops/troll_warlord.png",
+   "vertical": "heroes/vertical/troll_warlord_vert.jpg",
+   "icons": "heroes/icons/troll_warlord.png"
+  }
+ },
+ {
+  "id": 96,
+  "name": "Centaur Warrunner",
+  "short": "centaur",
+  "npc": "npc_dota_hero_centaur",
+  "images": {
+   "horizontal": "heroes/horizontal/centaur.png",
+   "crops": "heroes/crops/centaur.png",
+   "vertical": "heroes/vertical/centaur_vert.jpg",
+   "icons": "heroes/icons/centaur.png"
+  }
+ },
+ {
+  "id": 97,
+  "name": "Magnus",
+  "short": "magnataur",
+  "npc": "npc_dota_hero_magnataur",
+  "images": {
+   "horizontal": "heroes/horizontal/magnataur.png",
+   "crops": "heroes/crops/magnataur.png",
+   "vertical": "heroes/vertical/magnataur_vert.jpg",
+   "icons": "heroes/icons/magnataur.png"
+  }
+ },
+ {
+  "id": 98,
+  "name": "Timbersaw",
+  "short": "shredder",
+  "npc": "npc_dota_hero_shredder",
+  "images": {
+   "horizontal": "heroes/horizontal/shredder.png",
+   "crops": "heroes/crops/shredder.png",
+   "vertical": "heroes/vertical/shredder_vert.jpg",
+   "icons": "heroes/icons/shredder.png"
+  }
+ },
+ {
+  "id": 99,
+  "name": "Bristleback",
+  "short": "bristleback",
+  "npc": "npc_dota_hero_bristleback",
+  "images": {
+   "horizontal": "heroes/horizontal/bristleback.png",
+   "crops": "heroes/crops/bristleback.png",
+   "vertical": "heroes/vertical/bristleback_vert.jpg",
+   "icons": "heroes/icons/bristleback.png"
+  }
+ },
+ {
+  "id": 100,
+  "name": "Tusk",
+  "short": "tusk",
+  "npc": "npc_dota_hero_tusk",
+  "images": {
+   "horizontal": "heroes/horizontal/tusk.png",
+   "crops": "heroes/crops/tusk.png",
+   "vertical": "heroes/vertical/tusk_vert.jpg",
+   "icons": "heroes/icons/tusk.png"
+  }
+ },
+ {
+  "id": 101,
+  "name": "Skywrath Mage",
+  "short": "skywrath_mage",
+  "npc": "npc_dota_hero_skywrath_mage",
+  "images": {
+   "horizontal": "heroes/horizontal/skywrath_mage.png",
+   "crops": "heroes/crops/skywrath_mage.png",
+   "vertical": "heroes/vertical/skywrath_mage_vert.jpg",
+   "icons": "heroes/icons/skywrath_mage.png"
+  }
+ },
+ {
+  "id": 102,
+  "name": "Abaddon",
+  "short": "abaddon",
+  "npc": "npc_dota_hero_abaddon",
+  "images": {
+   "horizontal": "heroes/horizontal/abaddon.png",
+   "crops": "heroes/crops/abaddon.png",
+   "vertical": "heroes/vertical/abaddon_vert.jpg",
+   "icons": "heroes/icons/abaddon.png"
+  }
+ },
+ {
+  "id": 103,
+  "name": "Elder Titan",
+  "short": "elder_titan",
+  "npc": "npc_dota_hero_elder_titan",
+  "images": {
+   "horizontal": "heroes/horizontal/elder_titan.png",
+   "crops": "heroes/crops/elder_titan.png",
+   "vertical": "heroes/vertical/elder_titan_vert.jpg",
+   "icons": "heroes/icons/elder_titan.png"
+  }
+ },
+ {
+  "id": 104,
+  "name": "Legion Commander",
+  "short": "legion_commander",
+  "npc": "npc_dota_hero_legion_commander",
+  "images": {
+   "horizontal": "heroes/horizontal/legion_commander.png",
+   "crops": "heroes/crops/legion_commander.png",
+   "vertical": "heroes/vertical/legion_commander_vert.jpg",
+   "icons": "heroes/icons/legion_commander.png"
+  }
+ },
+ {
+  "id": 105,
+  "name": "Techies",
+  "short": "techies",
+  "npc": "npc_dota_hero_techies",
+  "images": {
+   "horizontal": "heroes/horizontal/techies.png",
+   "crops": "heroes/crops/techies.png",
+   "vertical": "heroes/vertical/techies_vert.jpg",
+   "icons": "heroes/icons/techies.png"
+  }
+ },
+ {
+  "id": 106,
+  "name": "Ember Spirit",
+  "short": "ember_spirit",
+  "npc": "npc_dota_hero_ember_spirit",
+  "images": {
+   "horizontal": "heroes/horizontal/ember_spirit.png",
+   "crops": "heroes/crops/ember_spirit.png",
+   "vertical": "heroes/vertical/ember_spirit_vert.jpg",
+   "icons": "heroes/icons/ember_spirit.png"
+  }
+ },
+ {
+  "id": 107,
+  "name": "Earth Spirit",
+  "short": "earth_spirit",
+  "npc": "npc_dota_hero_earth_spirit",
+  "images": {
+   "horizontal": "heroes/horizontal/earth_spirit.png",
+   "crops": "heroes/crops/earth_spirit.png",
+   "vertical": "heroes/vertical/earth_spirit_vert.jpg",
+   "icons": "heroes/icons/earth_spirit.png"
+  }
+ },
+ {
+  "id": 108,
+  "name": "Underlord",
+  "short": "abyssal_underlord",
+  "npc": "npc_dota_hero_abyssal_underlord",
+  "images": {
+   "horizontal": "heroes/horizontal/abyssal_underlord.png",
+   "crops": "heroes/crops/abyssal_underlord.png",
+   "vertical": "heroes/vertical/abyssal_underlord_vert.jpg",
+   "icons": "heroes/icons/abyssal_underlord.png"
+  }
+ },
+ {
+  "id": 109,
+  "name": "Terrorblade",
+  "short": "terrorblade",
+  "npc": "npc_dota_hero_terrorblade",
+  "images": {
+   "horizontal": "heroes/horizontal/terrorblade.png",
+   "crops": "heroes/crops/terrorblade.png",
+   "vertical": "heroes/vertical/terrorblade_vert.jpg",
+   "icons": "heroes/icons/terrorblade.png"
+  }
+ },
+ {
+  "id": 110,
+  "name": "Phoenix",
+  "short": "phoenix",
+  "npc": "npc_dota_hero_phoenix",
+  "images": {
+   "horizontal": "heroes/horizontal/phoenix.png",
+   "crops": "heroes/crops/phoenix.png",
+   "vertical": "heroes/vertical/phoenix_vert.jpg",
+   "icons": "heroes/icons/phoenix.png"
+  }
+ },
+ {
+  "id": 111,
+  "name": "Oracle",
+  "short": "oracle",
+  "npc": "npc_dota_hero_oracle",
+  "images": {
+   "horizontal": "heroes/horizontal/oracle.png",
+   "crops": "heroes/crops/oracle.png",
+   "vertical": "heroes/vertical/oracle_vert.jpg",
+   "icons": "heroes/icons/oracle.png"
+  }
+ },
+ {
+  "id": 112,
+  "name": "Winter Wyvern",
+  "short": "winter_wyvern",
+  "npc": "npc_dota_hero_winter_wyvern",
+  "images": {
+   "horizontal": "heroes/horizontal/winter_wyvern.png",
+   "crops": "heroes/crops/winter_wyvern.png",
+   "vertical": "heroes/vertical/winter_wyvern_vert.jpg",
+   "icons": "heroes/icons/winter_wyvern.png"
+  }
+ },
+ {
+  "id": 113,
+  "name": "Arc Warden",
+  "short": "arc_warden",
+  "npc": "npc_dota_hero_arc_warden",
+  "images": {
+   "horizontal": "heroes/horizontal/arc_warden.png",
+   "crops": "heroes/crops/arc_warden.png",
+   "vertical": "heroes/vertical/arc_warden_vert.jpg",
+   "icons": "heroes/icons/arc_warden.png"
+  }
+ },
+ {
+  "id": 114,
+  "name": "Monkey King",
+  "short": "monkey_king",
+  "npc": "npc_dota_hero_monkey_king",
+  "images": {
+   "horizontal": "heroes/horizontal/monkey_king.png",
+   "crops": "heroes/crops/monkey_king.png",
+   "vertical": "heroes/vertical/monkey_king_vert.jpg",
+   "icons": "heroes/icons/monkey_king.png"
+  }
+ },
+ {
+  "id": 119,
+  "name": "Dark Willow",
+  "short": "dark_willow",
+  "npc": "npc_dota_hero_dark_willow",
+  "images": {
+   "horizontal": "heroes/horizontal/dark_willow.png",
+   "crops": "heroes/crops/dark_willow.png",
+   "vertical": "heroes/vertical/dark_willow_vert.jpg",
+   "icons": "heroes/icons/dark_willow.png"
+  }
+ },
+ {
+  "id": 120,
+  "name": "Pangolier",
+  "short": "pangolier",
+  "npc": "npc_dota_hero_pangolier",
+  "images": {
+   "horizontal": "heroes/horizontal/pangolier.png",
+   "crops": "heroes/crops/pangolier.png",
+   "vertical": "heroes/vertical/pangolier_vert.jpg",
+   "icons": "heroes/icons/pangolier.png"
+  }
+ },
+ {
+  "id": 121,
+  "name": "Grimstroke",
+  "short": "grimstroke",
+  "npc": "npc_dota_hero_grimstroke",
+  "images": {
+   "horizontal": "heroes/horizontal/grimstroke.png",
+   "crops": "heroes/crops/grimstroke.png",
+   "vertical": "heroes/vertical/grimstroke_vert.jpg",
+   "icons": "heroes/icons/grimstroke.png"
+  }
+ },
+ {
+  "id": 123,
+  "name": "Hoodwink",
+  "short": "hoodwink",
+  "npc": "npc_dota_hero_hoodwink",
+  "images": {
+   "horizontal": "heroes/horizontal/hoodwink.png",
+   "crops": "heroes/crops/hoodwink.png",
+   "vertical": "heroes/vertical/hoodwink_vert.jpg",
+   "icons": "heroes/icons/hoodwink.png"
+  }
+ },
+ {
+  "id": 126,
+  "name": "Void Spirit",
+  "short": "void_spirit",
+  "npc": "npc_dota_hero_void_spirit",
+  "images": {
+   "horizontal": "heroes/horizontal/void_spirit.png",
+   "crops": "heroes/crops/void_spirit.png",
+   "vertical": "heroes/vertical/void_spirit_vert.jpg",
+   "icons": "heroes/icons/void_spirit.png"
+  }
+ },
+ {
+  "id": 128,
+  "name": "Snapfire",
+  "short": "snapfire",
+  "npc": "npc_dota_hero_snapfire",
+  "images": {
+   "horizontal": "heroes/horizontal/snapfire.png",
+   "crops": "heroes/crops/snapfire.png",
+   "vertical": "heroes/vertical/snapfire_vert.jpg",
+   "icons": "heroes/icons/snapfire.png"
+  }
+ },
+ {
+  "id": 129,
+  "name": "Mars",
+  "short": "mars",
+  "npc": "npc_dota_hero_mars",
+  "images": {
+   "horizontal": "heroes/horizontal/mars.png",
+   "crops": "heroes/crops/mars.png",
+   "vertical": "heroes/vertical/mars_vert.jpg",
+   "icons": "heroes/icons/mars.png"
+  }
+ },
+ {
+  "id": 131,
+  "name": "Ring Master",
+  "short": "ringmaster",
+  "npc": "npc_dota_hero_ringmaster",
+  "images": {
+   "horizontal": "heroes/horizontal/ringmaster.png",
+   "crops": "heroes/crops/ringmaster.png",
+   "vertical": "heroes/vertical/ringmaster_vert.jpg",
+   "icons": "heroes/icons/ringmaster.png"
+  }
+ },
+ {
+  "id": 135,
+  "name": "Dawnbreaker",
+  "short": "dawnbreaker",
+  "npc": "npc_dota_hero_dawnbreaker",
+  "images": {
+   "horizontal": "heroes/horizontal/dawnbreaker.png",
+   "crops": "heroes/crops/dawnbreaker.png",
+   "icons": "heroes/icons/dawnbreaker.png"
+  }
+ },
+ {
+  "id": 136,
+  "name": "Marci",
+  "short": "marci",
+  "npc": "npc_dota_hero_marci",
+  "images": {
+   "horizontal": "heroes/horizontal/marci.png",
+   "crops": "heroes/crops/marci.png",
+   "icons": "heroes/icons/marci.png"
+  }
+ },
+ {
+  "id": 137,
+  "name": "Primal Beast",
+  "short": "primal_beast",
+  "npc": "npc_dota_hero_primal_beast",
+  "images": {
+   "horizontal": "heroes/horizontal/primal_beast.png",
+   "crops": "heroes/crops/primal_beast.png",
+   "icons": "heroes/icons/primal_beast.png"
+  }
+ },
+ {
+  "id": 138,
+  "name": "Muerta",
+  "short": "muerta",
+  "npc": "npc_dota_hero_muerta",
+  "images": {
+   "horizontal": "heroes/horizontal/muerta.png",
+   "crops": "heroes/crops/muerta.png",
+   "icons": "heroes/icons/muerta.png"
+  }
+ },
+ {
+  "id": 145,
+  "name": "Kez",
+  "short": "kez",
+  "npc": "npc_dota_hero_kez",
+  "images": {
+   "horizontal": "heroes/horizontal/kez.png",
+   "crops": "heroes/crops/kez.png",
+   "vertical": "heroes/vertical/kez_vert.jpg",
+   "icons": "heroes/icons/kez.png"
+  }
+ },
+ {
+  "id": 150,
+  "name": "Bex",
+  "short": "bex",
+  "npc": "npc_dota_hero_bex",
+  "images": {
+   "horizontal": "heroes/horizontal/bex.png",
+   "crops": "heroes/crops/bex.png",
+   "icons": "heroes/icons/bex.png"
+  }
+ },
+ {
+  "id": 155,
+  "name": "Largo",
+  "short": "largo",
+  "npc": "npc_dota_hero_largo",
+  "images": {
+   "horizontal": "heroes/horizontal/largo.png",
+   "crops": "heroes/crops/largo.png",
+   "vertical": "heroes/vertical/largo_vert.jpg",
+   "icons": "heroes/icons/largo.png"
+  }
+ }
+]

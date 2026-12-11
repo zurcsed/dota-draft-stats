@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily @KSGDOTA_bot Dark Carnival statistics fetch for the shared feed (see carnival_sync.py)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=collector
+WorkingDirectory=/opt/dota-collector
+EnvironmentFile=-/etc/dota-collector.env
+ExecStart=/usr/bin/python3 /opt/dota-collector/carnival_sync.py --to /opt/dota-collector/public/dark_carnival.json --daily
+MemoryMax=200M

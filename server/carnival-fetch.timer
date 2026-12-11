@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily update of Dark Carnival («Балаган безумия») statistics from @KSGDOTA_bot
+
+[Timer]
+OnCalendar=*-*-* 04:15:00 UTC
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
