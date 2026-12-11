@@ -107,7 +107,7 @@ def build_files(statistics, folder, now=None, get=None):
 
 
 def publish_dark_carnival(folder, get):
-    """Publish the newest valid @KSGDOTA_bot dark_carnival.json from server, Pages, or bundled seed."""
+    """Publish the newest valid @KSGDOTA_bot dark_carnival.json from server, Pages, live TG sync, or bundled seed."""
     best, newest = None, 0
     for url in (os.environ.get("CARNIVAL_URL") or CARNIVAL_URL, data.feed_file_url("dark_carnival.json")):
         raw = get(url)
@@ -117,9 +117,22 @@ def publish_dark_carnival(folder, get):
                 best, newest = raw, stamp
     seed = dark_carnival.load(dark_carnival.CATALOG_FILE)
     if seed and (seed.get("fetched_at") or 0) > newest:
-        best = seed
+        best, newest = seed, seed.get("fetched_at") or 0
+    # Daily live scrape from @KSGDOTA_bot right in GitHub Actions when TG_SESSION secret is configured
+    target = folder / "dark_carnival.json"
     if best:
-        _write(folder / "dark_carnival.json", best)
+        _write(target, best)
+    if (os.environ.get("TG_SESSION") or os.environ.get("KSG_INIT_DATA")):
+        try:
+            import carnival_sync
+            if carnival_sync.sync(target, daily=True):
+                fresh = dark_carnival.load(target)
+                if fresh:
+                    best = fresh
+        except Exception as e:
+            print(f"dark_carnival sync: {e}", file=sys.stderr)
+    if best and not target.is_file():
+        _write(target, best)
 
 
 def main(target):
