@@ -31,7 +31,8 @@ def mirror(folder, now=None):
     folder.mkdir(parents=True, exist_ok=True)
     errors = {}
     for name, version, loader in (("stats", data.CACHE_FORMAT, read_stats),
-                                   ("builds", builds.FORMAT, builds.load)):
+                                   ("builds", builds.FORMAT, builds.load),
+                                   ("dark_carnival", dark_carnival.FORMAT, dark_carnival.load)):
         path = folder / (name + ".json")
         have = loader(path)
         stamp = have.fetched_at if name == "stats" and have else (have or {}).get("fetched_at", 0)
@@ -45,12 +46,10 @@ def mirror(folder, now=None):
     checks = []
     for name, stamp, age in (("stats", stats.fetched_at if stats else None, 36 * 3600),
                               ("builds", (items or {}).get("fetched_at"), 48 * 3600),
-                              ("protracker", (pro or {}).get("fetched_at"), 8 * 86400)):
+                              ("protracker", (pro or {}).get("fetched_at"), 8 * 86400),
+                              ("dark_carnival", (carnival or {}).get("fetched_at"), 36 * 3600)):
         text, warning = freshness.describe(name, stamp, age, errors.get(name), now)
         checks.append({"name": name, "fetched_at": stamp, "warning": warning, "message": text})
-    if carnival:
-        c_text, c_warn = freshness.describe("dark_carnival", carnival.get("fetched_at"), 36 * 3600, errors.get("dark_carnival"), now)
-        checks.append({"name": "dark_carnival", "fetched_at": carnival.get("fetched_at"), "warning": c_warn, "message": c_text})
     health = {"checked_at": now, "files": checks, "protracker": freshness.pro_summary(pro, now)}
     target = folder / "health.json"
     tmp = target.with_suffix(".tmp")

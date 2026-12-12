@@ -24,6 +24,8 @@ import asyncio
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 import urllib.error
@@ -36,6 +38,7 @@ import paths
 
 API_BASE = "https://62-83-121-66.sslip.io"
 BOT_USERNAME = "KSGDOTA_bot"
+WEB_PROFILE_DIR = paths.CACHE / "tg_web_profile"
 DAILY = 22 * 3600  # skip if target file is already fresh (< 22 hours old)
 BRANCH_IDS = ("power", "res", "atk", "spell", "surv", "shop", "disc", "luck")
 DEFAULT_TIER_DESC = {
@@ -377,7 +380,133 @@ def due(path, now=None):
     return now - existing.get("fetched_at", 0) >= DAILY
 
 
-def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, event_json=None, now=None):
+def _detect_browser_channel():
+    for channel, exe in (
+        ("chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+        ("msedge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        ("msedge", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+    ):
+        if Path(exe).is_file():
+            return channel
+    return None
+
+
+def fetch_via_telegram_web(*, profile_dir=WEB_PROFILE_DIR, headless=True, timeout_sec=90):
+    """Fetch /api/bootstrap + /api/event via the user's saved Telegram Web profile (no my.telegram.org needed)."""
+    from playwright.sync_api import sync_playwright
+
+    profile_dir = Path(profile_dir)
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    captured = {"boot": None, "ev": None}
+
+    def _on_response(resp):
+        url = resp.url
+        if not url.startswith(API_BASE + "/api/"):
+            return
+        if resp.status != 200:
+            return
+        try:
+            if "/api/bootstrap" in url and captured["boot"] is None:
+                captured["boot"] = resp.json()
+            elif "/api/event" in url and captured["ev"] is None:
+                captured["ev"] = resp.json()
+        except Exception:
+            pass
+
+    channel = _detect_browser_channel()
+    launch_kwargs = {
+        "user_data_dir": str(profile_dir),
+        "headless": headless,
+        "viewport": {"width": 1200, "height": 820},
+    }
+    if channel:
+        launch_kwargs["channel"] = channel
+
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(**launch_kwargs)
+        ctx.on("response", _on_response)
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        page.on("response", _on_response)
+        page.goto(f"https://web.telegram.org/k/#@{BOT_USERNAME}", wait_until="domcontentloaded", timeout=45000)
+
+        deadline = time.time() + timeout_sec
+        clicked_launch = False
+        clicked_event = False
+        while time.time() < deadline:
+            if captured["boot"] and captured["ev"]:
+                break
+            if not clicked_launch and captured["boot"] is None:
+                for sel in (
+                    "button.new-message-bot-commands",
+                    "button:has-text('Открыть')",
+                    "button:has-text('Open')",
+                    "button:has-text('Запустить')",
+                    "button:has-text('Start')",
+                    ".reply-markup-button",
+                ):
+                    try:
+                        loc = page.locator(sel).first
+                        if loc.is_visible(timeout=200):
+                            loc.click(timeout=1500)
+                            clicked_launch = True
+                            break
+                    except Exception:
+                        pass
+                try:
+                    confirm = page.locator(".popup-button:has-text('Launch'), .popup-button:has-text('Запустить'), .popup-button:has-text('OK')").first
+                    if confirm.is_visible(timeout=200):
+                        confirm.click(timeout=1500)
+                except Exception:
+                    pass
+            if captured["boot"] and not captured["ev"] and not clicked_event:
+                for frame in page.frames:
+                    if API_BASE in (frame.url or ""):
+                        for sel in ("button:has-text('Балаган')", "[data-tab='event']", "button:has-text('Ивент')"):
+                            try:
+                                btn = frame.locator(sel).first
+                                if btn.is_visible(timeout=250):
+                                    btn.click(timeout=1500)
+                                    clicked_event = True
+                                    break
+                            except Exception:
+                                pass
+            page.wait_for_timeout(500)
+        ctx.close()
+
+    if not (captured["boot"] and captured["ev"]):
+        raise RuntimeError(
+            "Не удалось получить данные из @KSGDOTA_bot через Telegram Web. "
+            "Запусти Подключить_обновление_Балагана.bat и войди в Telegram Web."
+        )
+    return captured["boot"], captured["ev"]
+
+
+def publish_to_feed_repo(catalog_path):
+    """Copy updated dark_carnival.json into feed-repo/assets/ and push to GitHub Pages feed."""
+    project = Path(__file__).parent
+    feed_repo = project / "feed-repo"
+    if not (feed_repo / ".git").exists():
+        raise RuntimeError(f"feed-repo not found at {feed_repo}")
+    subprocess.run(["git", "-C", str(feed_repo), "pull", "--ff-only"], check=False)
+    dst = feed_repo / "assets" / "dark_carnival.json"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(catalog_path, dst)
+    bundled = project / "assets" / "dark_carnival.json"
+    if bundled.resolve() != Path(catalog_path).resolve():
+        shutil.copy2(catalog_path, bundled)
+    subprocess.run(["git", "-C", str(feed_repo), "add", "assets/dark_carnival.json"], check=True)
+    diff = subprocess.run(["git", "-C", str(feed_repo), "diff", "--cached", "--quiet"])
+    if diff.returncode != 0:
+        subprocess.run(["git", "-C", str(feed_repo), "commit", "-m", "Daily @KSGDOTA_bot dark_carnival.json update"], check=True)
+        subprocess.run(["git", "-C", str(feed_repo), "push", "origin", "main"], check=True)
+        print("Published fresh dark_carnival.json to zurcsed/dota-draft-stats!", file=sys.stderr)
+        return True
+    print("feed-repo dark_carnival.json unchanged.", file=sys.stderr)
+    return False
+
+
+def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, event_json=None,
+         use_web=False, headless=True, web_timeout=90, publish_feed=False, now=None):
     target = Path(target)
     if daily and not force and not due(target, now=now):
         print(f"{target}: already fresh (<22h old), skipping", file=sys.stderr)
@@ -385,6 +514,8 @@ def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, ev
     if boot_json and event_json:
         boot = json.loads(Path(boot_json).read_text(encoding="utf-8"))
         ev = json.loads(Path(event_json).read_text(encoding="utf-8"))
+    elif use_web:
+        boot, ev = fetch_via_telegram_web(headless=headless, timeout_sec=web_timeout)
     else:
         token = init_data or fetch_init_data_from_env()
         boot = _api_get("bootstrap", token)
@@ -393,6 +524,8 @@ def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, ev
     catalog = convert_ksg_payload(boot, ev, base_catalog=base, now=now)
     save_catalog(catalog, target)
     print(f"wrote {target} ({target.stat().st_size // 1024} KB, {len(catalog['heroes'])} heroes)", file=sys.stderr)
+    if publish_feed:
+        publish_to_feed_repo(target)
     return True
 
 
@@ -418,6 +551,9 @@ def main(argv=None):
     parser.add_argument("--to", type=Path, default=dark_carnival.CACHE_FILE, help="Output dark_carnival.json path")
     parser.add_argument("--daily", action="store_true", help="Only fetch when target is missing or >= 22h old")
     parser.add_argument("--force", action="store_true", help="Ignore --daily freshness check")
+    parser.add_argument("--web", action="store_true", help="Use saved Telegram Web browser profile (no my.telegram.org)")
+    parser.add_argument("--visible", action="store_true", help="Show browser window in --web mode (for QR login)")
+    parser.add_argument("--publish-feed", action="store_true", help="Push updated dark_carnival.json to feed-repo")
     parser.add_argument("--init-data", help="Explicit Telegram WebApp initData string (or KSG_INIT_DATA env)")
     parser.add_argument("--bootstrap-json", type=Path, help="Offline /api/bootstrap JSON file")
     parser.add_argument("--event-json", type=Path, help="Offline /api/event JSON file")
@@ -433,6 +569,10 @@ def main(argv=None):
         force=args.force,
         boot_json=args.bootstrap_json,
         event_json=args.event_json,
+        use_web=args.web,
+        headless=not args.visible,
+        web_timeout=240 if args.visible else 90,
+        publish_feed=args.publish_feed,
     )
     return 0
 

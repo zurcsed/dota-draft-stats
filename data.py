@@ -215,17 +215,23 @@ def apply_valve(raw, valve):
 
 
 def load_cache():
-    for path in (CACHE_FILE, BUNDLED_FILE):
+    candidates = []
+    for path, bundled in ((CACHE_FILE, False), (BUNDLED_FILE, True)):
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            if path == BUNDLED_FILE:
-                if raw.get("format") != CACHE_FORMAT:
-                    continue
+            if not isinstance(raw, dict) or raw.get("format") != CACHE_FORMAT:
+                continue
+            ts = raw.get("fetched_at")
+            if type(ts) not in (int, float) or not 0 < ts <= 253402300799:
+                continue
+            if not raw.get("heroes") or not raw.get("matchups"):
+                continue
+            if bundled:
                 raw["bundled"] = True
-            return HeroData(raw)
+            candidates.append(HeroData(raw))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
-    return None
+    return max(candidates, key=lambda d: d.fetched_at, default=None)
 
 
 def _fetch_opendota_matchups(heroes, progress):

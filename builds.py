@@ -203,8 +203,12 @@ def fetch_constants():
                  for a in answer["abilities"] if a.get("name")}
     talents = {}
     for hero in answer["heroes"]:
-        slots = sorted((t["slot"], t["abilityId"]) for t in hero.get("talents") or [])
-        talents[hero["id"]] = [ability for _, ability in slots]
+        slots = [0] * 8
+        for t in hero.get("talents") or []:
+            slot, ability = t.get("slot"), t.get("abilityId")
+            if type(slot) is int and 0 <= slot < 8 and type(ability) is int:
+                slots[slot] = ability
+        talents[hero["id"]] = slots
     return {"items": items, "abilities": abilities, "talents": talents}
 
 
@@ -321,12 +325,14 @@ def describe(builds, hero, position):
     lines.append("start: " + ", ".join(f"{item(i)}" + (f" x{n}" if n > 1 else "") + f" {g / games:.0%}"
                                        for g, i, n in start if g / games >= 0.3))
     boots = sorted(((g, i, w, t) for i, (g, w, t) in entry["boots"].items()), reverse=True)[:3]
-    lines.append("boots: " + ", ".join(f"{item(i)} {g / games:.0%} (win {w / g:.1%}, ~{t:.0f} min)" for g, i, w, t in boots))
+    lines.append("boots: " + ", ".join(f"{item(i)} {g / games:.0%} (win {w / g if g else 0:.1%}, ~{t:.0f} min)" for g, i, w, t in boots))
     core = sorted((row[2], i, row[0], row[1]) for i, row in entry["items"].items()
-                  if g / games >= 0.15 and items.get(i, [0, 0, 0])[2] >= 1000)
-    lines.append("items by minute: " + ", ".join(f"{item(i)} {t} min ({g / games:.0%}, win {w / g:.1%})" for t, i, g, w in core))
+                  if row[0] / games >= 0.15 and items.get(i, [0, 0, 0])[2] >= 1000)
+    lines.append("items by minute: " + ", ".join(f"{item(i)} {t} min ({g / games:.0%}, win {w / g if g else 0:.1%})" for t, i, g, w in core))
     order = []
     for ability, levels in entry["skills"].items():
+        if not levels:
+            continue
         level, (g, _) = max(levels.items(), key=lambda kv: kv[1][0])
         info = abilities.get(ability, [f"#{ability}", f"#{ability}", False])
         if not info[2]:
@@ -335,12 +341,14 @@ def describe(builds, hero, position):
                  + ", ultimate 6/12/18")
     opening = []
     for ability, levels in entry["first"].items():
+        if not levels:
+            continue
         info = abilities.get(ability, [f"#{ability}", f"#{ability}", False])
         if not info[2]:
             level = max(levels.items(), key=lambda kv: kv[1][0])[0]
             opening.append((level, info[1]))
     lines.append("first point at hero level: " + ", ".join(f"{name} {level}" for level, name in sorted(opening)))
-    talents = sorted(((g, a) for a, (g, _, _) in entry["talents"].items()), reverse=True)[:4]
+    talents = sorted(((row[0], a) for a, row in entry["talents"].items() if row), reverse=True)[:4]
     lines.append("talents: " + ", ".join(f"{abilities.get(a, ['', f'#{a}'])[1]} {g / games:.0%}" for g, a in talents))
     return lines
 
