@@ -1,0 +1,13 @@
+[Unit]
+Description=Dispatch the shared statistics workflow on GitHub
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=collector
+WorkingDirectory=/opt/dota-collector
+EnvironmentFile=/etc/dota-collector.env
+UnsetEnvironment=STEAM_API_KEY STRATZ_TOKEN TG_API_ID TG_API_HASH TG_SESSION KSG_INIT_DATA
+ExecStart=/usr/bin/python3 -u /opt/dota-collector/server/gh_feed_ping.py
+MemoryMax=64M
+TimeoutStartSec=1min

@@ -121,16 +121,16 @@ def fill_roles(db, now, ends_at):
     print(f"STRATZ roles: {received}/{len(matches)}")
 
 
-def summary(db):
+def summary(db, continuous=False):
     started = db.execute("SELECT started_at FROM pilot").fetchone()[0]
     count, completed, low, high = db.execute(
         "SELECT count(*), count(radiant_win), min(mmr), max(mmr) FROM matches").fetchone()
     roles = db.execute("SELECT count(*) FROM role_matches").fetchone()[0]
-    ends = datetime.fromtimestamp(started + 7 * DAY, timezone.utc).isoformat()
+    ends = "continuous" if continuous else datetime.fromtimestamp(started + 7 * DAY, timezone.utc).isoformat()
     print(f"Unique: {count}; results: {completed}; roles: {roles}; MMR: {low}..{high}; sampling until: {ends}")
 
 
-def run(db, now):
+def run(db, now, continuous=False):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS pilot (started_at INTEGER NOT NULL, last_stratz INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS matches (
@@ -145,7 +145,7 @@ def run(db, now):
     db.execute("INSERT INTO pilot(started_at) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM pilot)", (now,))
     db.commit()
     ends_at = db.execute("SELECT started_at FROM pilot").fetchone()[0] + 7 * DAY
-    if now < ends_at:
+    if continuous or now < ends_at:
         try:
             eligible, added = record_live(db, steam_live(), now)
             db.commit()
@@ -154,6 +154,10 @@ def run(db, now):
             print(f"Valve returned HTTP {exc.code}")
         except (OSError, KeyError, ValueError) as exc:
             print(f"Valve live list unavailable: {type(exc).__name__}")
+    if continuous:
+        # The hybrid collector reads recent match IDs and obtains live positions in batches.
+        summary(db, continuous=True)
+        return
     if now < ends_at + DAY:
         try:
             count = fill_results(db, now - WAIT_FOR_RESULT)
@@ -172,13 +176,14 @@ def run(db, now):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--status", action="store_true", help="print sample counts without using either API")
+    parser.add_argument("--continuous", action="store_true", help="keep sampling IDs for the daily build collector")
     args = parser.parse_args()
     uri = DB_FILE.as_uri() + ("?mode=ro" if args.status else "?mode=rwc")
     with closing(sqlite3.connect(uri, uri=True, timeout=3)) as db:
         if args.status:
-            summary(db)
+            summary(db, args.continuous)
         else:
-            run(db, int(time.time()))
+            run(db, int(time.time()), args.continuous)
 
 
 if __name__ == "__main__":

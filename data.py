@@ -31,6 +31,7 @@ RUNNING_WEEK_TTL = 6 * 3600  # the running week keeps filling up
 FEED_URL = "https://zurcsed.github.io/dota-draft-stats/stats.json"  # feed-repo/ on GitHub
 FEED_TTL = 2 * 3600  # the feed is rebuilt every 6 hours; checking every 2 is cheap (one ~350 KB file)
 BACKUP_FEED = "https://drafthelper.ru/stats.json"
+BACKUP_LAG = 7 * 3600  # one 6-hour publication interval plus the hourly mirror check
 REQUEST_PAUSE = 1.1  # free tier allows 60 requests per minute
 VALVE_FILE = paths.CACHE / "valve_stats.json"  # written by valve_export.py
 VALVE_MAX_AGE = 3 * 24 * 3600  # the newest match in it may be this old, else STRATZ's numbers stay
@@ -62,7 +63,7 @@ def _get(path, retries=3):
                 time.sleep(retry_pause(e, 10))
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, json.JSONDecodeError):
             if last:
                 raise
             time.sleep(3)
@@ -214,6 +215,10 @@ def apply_valve(raw, valve):
     raw["valve"] = {k: valve[k] for k in ("matches", "from", "to", "days", "built_at")}
 
 
+def valid_stamp(stamp):
+    return type(stamp) in (int, float) and 0 < stamp <= 253402300799
+
+
 def load_cache():
     candidates = []
     for path, bundled in ((CACHE_FILE, False), (BUNDLED_FILE, True)):
@@ -221,8 +226,7 @@ def load_cache():
             raw = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(raw, dict) or raw.get("format") != CACHE_FORMAT:
                 continue
-            ts = raw.get("fetched_at")
-            if type(ts) not in (int, float) or not 0 < ts <= 253402300799:
+            if not valid_stamp(raw.get("fetched_at")):
                 continue
             if not raw.get("heroes") or not raw.get("matchups"):
                 continue
@@ -273,7 +277,7 @@ def download_shared(name, path, file_format, have_at=0, check=None):
     raise error
 
 
-def download_newer(url, path, file_format, have_at=0, check=None, strict=False, *, https_only=False):
+def download_newer(url, path, file_format, have_at=0, check=None, strict=False, *, https_only=False, public=False):
     """Save the JSON file at `url` to `path` when it has `file_format` and is newer ("fetched_at") than
     `have_at`; True if it did. A file of another format (a newer program's) is left alone. `check(path)`
     reads the downloaded copy back: a file it can't read (None or an error) replaces nothing.
@@ -289,20 +293,34 @@ def download_newer(url, path, file_format, have_at=0, check=None, strict=False, 
         if strict:
             raise ValueError("файл данных другой версии — обнови программу")
         return False
+    return save_newer(raw, path, have_at, check, strict, public=public)
+
+
+def save_newer(raw, path, have_at, check, strict=False, *, public=False):
+    """Validate and atomically publish a download or a locally built replacement."""
+    if public and check is None:
+        raise ValueError("public files require a validator")
     stamp = raw.get("fetched_at")
-    if type(stamp) not in (int, float) or not 0 < stamp <= 253402300799:
-        raise ValueError(f"{url}: invalid publication date")
+    if not valid_stamp(stamp):
+        raise ValueError("invalid publication date")
     if stamp <= have_at and not (strict and check):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as handle:
         tmp = Path(handle.name)
     try:
-        tmp.write_text(json.dumps(raw), encoding="utf-8")
+        tmp.write_text(json.dumps(raw, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         if check and check(tmp) is None:
-            raise ValueError(f"{url}: the file can't be read, the old copy stays")
+            raise ValueError("the file can't be read, the old copy stays")
         if stamp <= have_at:
             return False
+        if public:
+            # A server timer may have published a newer file while we were fetching or building.
+            tmp.chmod(0o644)
+            current = check(path)
+            current_stamp = current.get("fetched_at") if isinstance(current, dict) else getattr(current, "fetched_at", 0)
+            if stamp <= (current_stamp or 0):
+                return False
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
@@ -337,16 +355,23 @@ def _download_feed(url):
 def fetch(progress=None):
     """Your own STRATZ token first, then the shared feed, then OpenDota. A STRATZ or feed failure
     raises, so the previous data stays in use. Saves the cache and returns it."""
-    if not stratz.token() and feed_url():
+    primary = feed_url()
+    if not stratz.token() and primary:
         error = None
-        for url in feed_candidates(feed_url()):
+        for url in feed_candidates(primary):
             try:
                 raw = _download_feed(url)
                 HeroData(raw)  # validate the complete shape before touching the saved copy
                 if not raw.get("heroes") or not raw.get("matchups"):
                     raise ValueError("пустая статистика")
+                if not valid_stamp(raw["fetched_at"]):
+                    raise ValueError("неверная дата статистики")
                 have = load_cache()
                 if have and raw["fetched_at"] < have.fetched_at:
+                    if (primary == FEED_URL and url == BACKUP_FEED
+                            and have.fetched_at - raw["fetched_at"] <= BACKUP_LAG
+                            and time.time() - have.fetched_at <= 36 * 3600):
+                        return have
                     raise ValueError("сервер вернул данные старее сохранённых")
                 return _save(raw)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
@@ -355,21 +380,36 @@ def fetch(progress=None):
     return _save(collect(progress))
 
 
-def collect(progress=None):
-    """Download the numbers: hero names from OpenDota; matchups strictly from STRATZ when a token
-    is set, else from OpenDota."""
-    stats = _get("/heroStats")
-    heroes = {
-        h["id"]: {
-            "name": h["localized_name"],
-            "roles": h["roles"],
-            "pub_pick": h["pub_pick"],
-            "pub_win": h["pub_win"],
-        }
-        for h in stats
-    }
+def _hero_stats(use_stratz):
+    try:
+        stats = _get("/heroStats")
+        if not isinstance(stats, list) or not stats:
+            raise ValueError("OpenDota returned no heroes")
+        heroes = {}
+        for h in stats:
+            if (type(h["id"]) is not int or h["id"] <= 0 or h["id"] in heroes
+                    or not isinstance(h["localized_name"], str) or not h["localized_name"].strip()
+                    or not isinstance(h["roles"], list) or type(h["pub_pick"]) is not int
+                    or type(h["pub_win"]) is not int or not 0 <= h["pub_win"] <= h["pub_pick"]):
+                raise ValueError("invalid OpenDota hero")
+            heroes[h["id"]] = {"name": h["localized_name"], "roles": h["roles"],
+                               "pub_pick": h["pub_pick"], "pub_win": h["pub_win"]}
+        return heroes
+    except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError):
+        if not use_stratz:
+            raise  # The local list has names only. OpenDota mode needs its actual win counts.
+        catalog = json.loads((paths.BUNDLED / "assets" / "heroes.json").read_text(encoding="utf-8"))
+        if not catalog:
+            raise ValueError("empty hero catalog")
+        return {h["id"]: {"name": h["name"], "roles": [], "pub_pick": 0, "pub_win": 0} for h in catalog}
+
+
+def collect(progress=None, *, local_valve=None):
+    """Collect STRATZ or OpenDota numbers. The server passes its validated Valve export directly."""
+    use_stratz = bool(stratz.token())
+    heroes = _hero_stats(use_stratz)
     raw = {"fetched_at": time.time(), "heroes": heroes, "source": "opendota", "format": CACHE_FORMAT}
-    if stratz.token():
+    if use_stratz:
         # strictly STRATZ: if it fails, the error goes up and the previous STRATZ data stays in use
         numbers = stratz.fetch(list(heroes), progress)
         for hero_id, (games, wins) in numbers["base"].items():
@@ -378,7 +418,7 @@ def collect(progress=None):
         raw.update(source="stratz", week=numbers["week"], weeks=numbers["weeks"], bracket=numbers["bracket"],
                    matchups=numbers["matchups"], synergy=numbers["synergy"], positions=numbers["positions"],
                    lanes=numbers["lanes"], site_offsets=numbers["site_offsets"], site_weeks=numbers["site_weeks"])
-        valve = current_valve()
+        valve = local_valve if local_valve is not None else current_valve()
         if valve:
             apply_valve(raw, valve)
     if raw["source"] == "opendota":

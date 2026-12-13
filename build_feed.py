@@ -9,7 +9,7 @@ fails when the file has no fresh Valve numbers from our server (the collector or
 Next to stats.json it puts the files of the build page, which every helper downloads too:
 - builds.json: items, skill order, talents and net worth of strong players (builds.py, STRATZ), rebuilt
   once a day, else the published copy is kept;
-- protracker.json: Dota Pro Tracker's builds, fetched weekly by our server (protracker.py); when the server
+- protracker.json: daily STRATZ builds from our server (hybrid_builds.py); when the server
   has none, the published copy is kept.
 """
 import http.client
@@ -28,8 +28,8 @@ import protracker
 import stratz
 
 MIN_LANE_GAMES = 100  # scoring.MIN_PAIR_GAMES: rarer lane pairs are never used (scoring.py is not in feed-repo)
-PROTRACKER_URL = "http://62.109.7.63:8080/protracker.json"  # our server (server/setup.sh); PROTRACKER_URL overrides
-CARNIVAL_URL = "http://62.109.7.63:8080/dark_carnival.json"  # daily @KSGDOTA_bot fetch on our server
+PROTRACKER_URL = "https://drafthelper.ru/protracker.json"  # our server (server/setup.sh); PROTRACKER_URL overrides
+CARNIVAL_URL = "https://drafthelper.ru/dark_carnival.json"  # daily @KSGDOTA_bot fetch on our server
 # the server exports once a day, so its newest match is up to ~a day old; older means it stopped
 VALVE_FRESH_HOURS = 36
 RUN_EVERY = 6 * 3600  # .github/workflows/feed.yml
@@ -59,7 +59,7 @@ def _get_json(url):
 
 def _write(path, raw):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, separators=(",", ":")), encoding="utf-8")
+    path.write_text(json.dumps(raw, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"wrote {path} ({path.stat().st_size // 1024} KB)", file=sys.stderr)
 
 
@@ -101,13 +101,13 @@ def build_files(statistics, folder, now=None, get=None):
     if not (pro and pro.get("format") == protracker.FORMAT and pro.get("heroes")):
         pro = get(data.feed_file_url("protracker.json"))
     if pro and pro.get("format") == protracker.FORMAT and pro.get("heroes"):
-        _write(folder / "protracker.json", dict(pro, attribution=protracker.ATTRIBUTION))
+        _write(folder / "protracker.json", dict(pro, attribution=pro.get("attribution") or protracker.ATTRIBUTION))
     publish_dark_carnival(folder, get)
     publish_draft_prediction(folder, get)
 
 
 def publish_dark_carnival(folder, get):
-    """Publish the newest valid @KSGDOTA_bot dark_carnival.json from server, Pages, live TG sync, or bundled seed."""
+    """Publish the newest valid @KSGDOTA_bot dark_carnival.json from server, Pages, or bundled seed."""
     best, newest = None, 0
     for url in (os.environ.get("CARNIVAL_URL") or CARNIVAL_URL, data.feed_file_url("dark_carnival.json")):
         raw = get(url)
@@ -118,21 +118,40 @@ def publish_dark_carnival(folder, get):
     seed = dark_carnival.load(dark_carnival.CATALOG_FILE)
     if seed and (seed.get("fetched_at") or 0) > newest:
         best, newest = seed, seed.get("fetched_at") or 0
-    # Daily live scrape from @KSGDOTA_bot right in GitHub Actions when TG_SESSION secret is configured
-    target = folder / "dark_carnival.json"
     if best:
-        _write(target, best)
-    if (os.environ.get("TG_SESSION") or os.environ.get("KSG_INIT_DATA")):
-        try:
-            import carnival_sync
-            if carnival_sync.sync(target, daily=True):
-                fresh = dark_carnival.load(target)
-                if fresh:
-                    best = fresh
-        except Exception as e:
-            print(f"dark_carnival sync: {e}", file=sys.stderr)
-    if best and not target.is_file():
-        _write(target, best)
+        _write(folder / "dark_carnival.json", best)
+
+
+def read_stats(path):
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if (raw.get("format") != data.CACHE_FORMAT or not data.valid_stamp(raw.get("fetched_at"))
+                or not raw.get("heroes") or not raw.get("matchups")):
+            return None
+        return data.HeroData(raw)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def check_files(folder):
+    """Reject a broken or missing file before a Pages deployment replaces the entire feed."""
+    for name, loader in (("stats.json", read_stats), ("builds.json", builds.load),
+                         ("protracker.json", protracker.load), (draft_prediction.FILENAME, draft_prediction.load_weekly),
+                         ("dark_carnival.json", dark_carnival.load)):
+        value = loader(folder / name)
+        if not value or (isinstance(value, dict) and not data.valid_stamp(value.get("fetched_at"))):
+            return f"Missing or invalid feed file: {name}"
+    return None
+
+
+def compact_stats(raw):
+    """Use the same reduced table on Pages and on the standalone mirror."""
+    raw = raw.copy()
+    raw.pop("synergy", None)
+    raw["lanes"] = {hero: {position: {partner: cell for partner, cell in partners.items() if cell[0] >= MIN_LANE_GAMES}
+                           for position, partners in by_position.items()}
+                    for hero, by_position in raw.get("lanes", {}).items()}
+    return raw
 
 
 def main(target):
@@ -145,17 +164,16 @@ def main(target):
     # collect() already put our server's Valve numbers in (VALVE_STATS_URL or data.VALVE_URL); say if it did not
     print("Valve numbers: " + (f"{raw['valve']['matches']} matches" if raw.get("valve") else "none, STRATZ's stay"),
           file=sys.stderr)
-    raw.pop("synergy", None)
-    raw["lanes"] = {hero: {position: {partner: cell for partner, cell in partners.items() if cell[0] >= MIN_LANE_GAMES}
-                           for position, partners in by_position.items()}
-                    for hero, by_position in raw.get("lanes", {}).items()}
+    raw = compact_stats(raw)
     path = Path(target)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, separators=(",", ":")), encoding="utf-8")
+    path.write_text(json.dumps(raw, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"\nwrote {path} ({path.stat().st_size // 1024} KB), weeks {raw['weeks']}")
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check-files"]:
+        sys.exit(check_files(Path(sys.argv[2])))
     if sys.argv[1:2] == ["--check-valve"]:
         problem = valve_problem(json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")))
         sys.exit(problem)  # None = success

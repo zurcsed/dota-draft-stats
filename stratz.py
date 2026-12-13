@@ -150,19 +150,21 @@ def _retry_pause(error, default=10, longest=120):
     return min(int(value), longest) if value and value.strip().isdigit() else default
 
 
-def _post(query, retries):
+def _post(query, retries, before_request=None):
     request = urllib.request.Request(
         API, data=json.dumps({"query": query}).encode(),
         headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json",
                  "User-Agent": "STRATZ_API"})
     for attempt in range(retries):
         last = attempt == retries - 1
+        if before_request:
+            before_request()
         try:
             with urllib.request.urlopen(request, timeout=60) as resp:
                 answer = json.load(resp)
             break
         except urllib.error.HTTPError as e:
-            if e.code in RETRY_CODES and not last:  # a 503 lost whole 3-minute downloads (logs/errors.log)
+            if (e.code in RETRY_CODES or 500 <= e.code < 600) and not last:  # a 503 lost whole 3-minute downloads (logs/errors.log)
                 time.sleep(_retry_pause(e))
                 continue
             if e.code in (401, 403):

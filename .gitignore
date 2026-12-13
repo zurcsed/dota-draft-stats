@@ -1,3 +1,6 @@
 site/
 __pycache__/
 cache/
+.venv/
+logs/
+public/

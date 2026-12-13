@@ -7,9 +7,8 @@ Type=oneshot
 User=collector
 WorkingDirectory=/opt/dota-collector
 EnvironmentFile=/etc/dota-collector.env
-EnvironmentFile=-/etc/dota-mmr-pilot.env
-Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 -m server.mmr_pilot
+UnsetEnvironment=STRATZ_TOKEN TG_API_ID TG_API_HASH TG_SESSION KSG_INIT_DATA GH_FEED_TOKEN
+ExecStart=/usr/bin/python3 -u -m server.mmr_pilot --continuous
 Nice=10
 MemoryMax=64M
 TimeoutStartSec=90

@@ -1,9 +1,8 @@
 [Unit]
-Description=Poll for 7000+ MMR matches during the November pilot
+Description=Poll for public 7000+ MMR matches every five minutes
 
 [Timer]
-# The script limits sampling to seven days from the first run, plus one day for results.
-OnCalendar=2026-11-20..28 *:00/5:00 UTC
+OnCalendar=*-*-* *:00/5:00 UTC
 AccuracySec=10s
 
 [Install]

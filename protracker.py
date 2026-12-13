@@ -5,9 +5,8 @@ Used by agreement with the site's support (2026-11-03): /api/heroes/list and /ap
 no cache-busting parameters, the 20:00-08:00 UTC window preferred, after 403/429 a pause (Retry-After when
 the answer has it); the window and the app's description say "данные: Dota Pro Tracker" with a link to
 dota2protracker.com; no proxies for third parties; a paid subscription of ours has to be told to them.
-Fetched only by our server (server/protracker-fetch.timer: every night at 20:30 UTC it checks, once a week
-it downloads, and the next nights it asks again for what the site refused); GitHub Actions puts the file
-into the shared feed (build_feed.py) and every helper downloads it from there, never from the site.
+The current public feed uses hybrid_builds.py. This module retains the legacy importer and
+validates both versions of the same file format.
 
 Per hero and position (the site's 7000+ MMR games of the last 14 days, one patch):
 - skills: the most taken orders of the first 10 skill points, [{"order": [ability ids], "games", "wins",
@@ -139,6 +138,8 @@ def fetch(progress=None, pause=PAUSE, path=FILE, sleep=time.sleep, stop=None):
     every build was asked: a run that died or was stopped (`stop()` true, e.g. the night is over) keeps the old
     date, so the next night goes on (it used to look done for a week with half the heroes)."""
     old = load(path, checkpoint=True) or {}  # a refused build keeps its last copy
+    if old.get("source") and old["source"] != SOURCE:
+        raise ValueError("Use a separate file for legacy Dota Pro Tracker data")
     started = time.time()
     result = {"format": FORMAT, "fetched_at": old.get("fetched_at", 0), "source": SOURCE, "source_url": SOURCE_URL,
               "attribution": ATTRIBUTION, "heroes": old.get("heroes", {}), "refused": [],
@@ -149,14 +150,27 @@ def fetch(progress=None, pause=PAUSE, path=FILE, sleep=time.sleep, stop=None):
     sleep(pause)  # the agreed pace holds between passes too: a second pass came right after a refusal
     rows = _get("/heroes/list", sleep=sleep)
     jobs = [(row["hero_id"], p) for row in rows for p in hero_positions(row)]
+    if not jobs:
+        raise ValueError("no usable hero positions")
+    result["heroes"] = {}
+    for hero, position in jobs:
+        if position in old.get("heroes", {}).get(hero, {}):
+            result["heroes"].setdefault(hero, {})[position] = old["heroes"][hero][position]
+    def checkpoint(next_index):
+        remaining = set(jobs[next_index:])
+        tail = {key: result[key] + [pair for pair in old.get(key, []) if tuple(pair) in remaining]
+                for key in ("pending", "refused")}
+        snapshot = dict(result, **tail)
+        save(snapshot, path)
+        return snapshot
+
     for n, (hero, position) in enumerate(jobs, 1):
         kept = result["heroes"].get(hero, {}).get(position)
         if (kept and kept.get("v") == ITEM_VERSION and (hero, position) not in pending
                 and (not refresh_all or started - kept.get("fetched_at", 0) < KEEP_FRESH)):
             continue  # got lately (a run that stopped half way goes on where it was)
         if stop and stop():
-            save(result, path)
-            return result
+            return checkpoint(n - 1)
         sleep(pause)
         try:
             answer = _get(f"/hero/{hero}/builds?position=pos%20{position}", sleep=sleep)
@@ -171,7 +185,7 @@ def fetch(progress=None, pause=PAUSE, path=FILE, sleep=time.sleep, stop=None):
         else:
             result["pending"].append([hero, position])
         if n % SAVE_EVERY == 0:
-            save(result, path)
+            checkpoint(n)
         if progress:
             progress(n, len(jobs))
     result["fetched_at"] = time.time()
@@ -186,7 +200,8 @@ def save(builds, path=FILE):
     """Written whole at once: the server hands the file out while the next one is being made."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(builds), encoding="utf-8")
+    tmp.write_text(json.dumps(builds, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.chmod(0o644)
     tmp.replace(path)
 
 
@@ -285,7 +300,7 @@ def main():
         import data
         names = builds.load()
         hero = data.load_cache().find(sys.argv[1])
-        print(f"source: {SOURCE}")
+        print("source:", load()["source"])
         print("\n".join(describe(load()["heroes"][hero][int(sys.argv[2])], names["abilities"], names["items"])))
         return
     args = sys.argv[1:]

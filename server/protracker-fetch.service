@@ -1,10 +1,13 @@
 [Unit]
-Description=Dota Pro Tracker builds for the shared feed (weekly, by agreement with the site; see protracker.py)
+Description=Build daily skill and talent recommendations for the shared feed
 After=network-online.target
 
 [Service]
 Type=oneshot
 User=collector
 WorkingDirectory=/opt/dota-collector
-ExecStart=/usr/bin/python3 /opt/dota-collector/protracker.py --to /opt/dota-collector/public/protracker.json --weekly
+EnvironmentFile=-/etc/dota-collector.env
+UnsetEnvironment=STEAM_API_KEY TG_API_ID TG_API_HASH TG_SESSION KSG_INIT_DATA GH_FEED_TOKEN
+ExecStart=/usr/bin/python3 -u hybrid_builds.py --builds /opt/dota-collector/public/builds.json --out /opt/dota-collector/public/protracker.json
 MemoryMax=200M
+TimeoutStartSec=45min

@@ -34,33 +34,36 @@ Windows, один файл, установка не нужна. Что ново�
 ## Откуда статистика
 
 - **Драфт** — прогноз и рекомендации по публичным матчам All Pick за последние 7 дней по всем рангам. Сервер пересчитывает таблицу ежедневно. Для выбора героев по позициям и резервной статистики используется STRATZ.
-- **Билд** — предметы, нетворс и таланты сильных игроков из STRATZ; раскачка, таланты и начальный закуп из Dota Pro Tracker. Наш сервер забирает их раз в неделю ночью, а программа скачивает копию отсюда и к сайту сама не обращается.
+- **Билд** — предметы и нетворс из STRATZ. Сервер ежедневно считает раскачки, таланты и стартовые закупы по матчам за семь дней. В первую очередь учитываются игры из STRATZ и матчи Valve с рейтингом от 7000. Для редких позиций сервер добирает игры через OpenDota. Для каждой позиции используется самый популярный аспект героя.
+- **Балаган безумия** — сервер ежедневно обновляет справочник из @KSGDOTA_bot.
 
-**Данные: [Dota Pro Tracker](https://dota2protracker.com/)** — раскачка, таланты и начальный закуп, по договорённости с сайтом.
+**Данные: [Dota Pro Tracker](https://dota2protracker.com/)** — в предыдущих версиях раскачки, таланты и начальный закуп использовались по договорённости с сайтом.
 
-Статистика пересобирается каждые 6 часов и лежит на GitHub Pages; свой ключ STRATZ не нужен.
+GitHub Pages публикует статистику каждые шесть часов. Резервная копия доступна на drafthelper.ru. Своего ключа STRATZ для работы программы не требуется.
 
 <details>
 <summary><b>Для разработчика: что лежит в репозитории</b></summary>
 
 | Файл | Назначение |
 | --- | --- |
-| `build_feed.py` | собирает `stats.json`, `builds.json`, `protracker.json` и `draft_prediction.json` для GitHub Pages |
+| `build_feed.py` | собирает и проверяет все пять файлов для GitHub Pages |
 | `data.py`, `stratz.py`, `paths.py` | загрузка и разбор статистики (общие с программой) |
-| `builds.py`, `protracker.py` | билды из STRATZ и из Dota Pro Tracker |
+| `builds.py` | предметы и нетворс из STRATZ |
+| `hybrid_builds.py`, `protracker.py` | сбор и чтение раскачек, талантов и стартовых закупов в формате `protracker.json` |
+| `carnival_sync.py`, `dark_carnival.py` | обновление и проверка справочника Балагана |
+| `feed_mirror.py` | резервные копии, пересчёт статистики при сбое и отчёт `health.json` |
 | `valve_collect.py`, `valve_export.py`, `valve_stats.py` | сбор матчей Valve и расчёт статистики |
 | `launch_count.py` | счётчик: номер установки и версия раз в сутки при запущенной Dota, без IP |
 | `server/` | установка сборщика на сервер (Ubuntu, systemd) |
 | `.github/workflows/feed.yml` | сборка и публикация статистики |
-| `Draft Helper.exe` | копия последней версии для старых ссылок |
 
-Исходный код самой программы (окно, распознавание экрана) здесь не лежит, только её сборка.
+Исходники окна и распознавания экрана хранятся отдельно. Сборки доступны в [GitHub Releases](https://github.com/zurcsed/dota-draft-stats/releases).
 
 Настройка:
 - секрет репозитория `STRATZ_TOKEN` — токен STRATZ API (stratz.com/api);
 - переменная `VALVE_STATS_URL` — адрес `valve_stats.json` на сервере сбора (пусто — числа STRATZ);
 - Settings → Pages → Source: «GitHub Actions»; ручной запуск: Actions → «Update hero stats» → «Run workflow»;
-- сервер: `bash server/setup.sh` от root, ключ Steam Web API — в `/etc/dota-collector.env`.
+- На Ubuntu запусти `bash server/setup.sh` от root. В `/etc/dota-collector.env` задай `STEAM_API_KEY`, `STRATZ_TOKEN`, `TG_API_ID`, `TG_API_HASH`, `TG_SESSION` и `GH_FEED_TOKEN`. Доступ к файлу ограничь правами `640` для `root:collector`. Сервер вызывает `feed.yml` каждые шесть часов, независимо от расписания GitHub.
 
 </details>
 
@@ -76,7 +79,9 @@ The build page suggests up to five items for your hero and position against the 
 
 Only public statistics and Valve's official Game State Integration are used; game memory is never read. Once a day, while Dota 2 is running, the app sends our server a random install number and its version to count users; nothing else is sent and IP addresses are not stored.
 
-**Data: [Dota Pro Tracker](https://dota2protracker.com/)** — skill orders, talents and starting items, used by agreement with the site.
+Skill orders, talents and starting items are calculated daily using STRATZ match data, high-MMR games from Valve and additional matches found through OpenDota. The server also refreshes the Dark Carnival catalog daily from @KSGDOTA_bot.
+
+**Data: [Dota Pro Tracker](https://dota2protracker.com/)** — previous versions used skill orders, talents and starting items by agreement with the site.
 
 Draft estimates and recommendations use public All Pick matches from the last seven days across all ranks. Our server recalculates them daily, and GitHub Pages publishes statistics every six hours.
 

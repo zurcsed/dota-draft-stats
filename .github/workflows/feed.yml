@@ -31,12 +31,9 @@ jobs:
         env:
           STRATZ_TOKEN: ${{ secrets.STRATZ_TOKEN }}
           VALVE_STATS_URL: ${{ vars.VALVE_STATS_URL }}  # our server's valve_stats.json; empty = STRATZ's numbers
-          TG_API_ID: ${{ secrets.TG_API_ID }}
-          TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          TG_SESSION: ${{ secrets.TG_SESSION }}
-        run: |
-          if [ -n "$TG_SESSION" ]; then pip install -q telethon; fi
-          python build_feed.py site/stats.json
+        run: python build_feed.py site/stats.json
+      - name: Validate all five data files before deploying
+        run: python build_feed.py --check-files site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

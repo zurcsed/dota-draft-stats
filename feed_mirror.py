@@ -1,7 +1,7 @@
 """Keep independent, validated copies of the published feed on our server.
 
-No STRATZ or Pro Tracker requests: this job only reads our GitHub Pages.
-The server's native protracker.json remains owned by protracker-fetch.
+Rebuild stale statistics from STRATZ and the local Valve export when Pages falls behind.
+The local hybrid builds and draft prediction files are monitored only.
 Run: python feed_mirror.py --to /opt/dota-collector/public
 """
 import argparse
@@ -9,21 +9,44 @@ import json
 import time
 from pathlib import Path
 
+import build_feed
+from build_feed import read_stats
 import builds
 import dark_carnival
 import data
+import draft_prediction
 import freshness
 import protracker
+import stratz
+
+PRO_MAX_AGE = 8 * 86400
 
 
-def read_stats(path):
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-        if raw.get("format") != data.CACHE_FORMAT or not raw.get("heroes") or not raw.get("matchups"):
-            return None
-        return data.HeroData(raw)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return None
+def rebuild_stats(folder, have_at, now):
+    valve = data.load_valve(folder / "valve_stats.json")
+    if build_feed.valve_problem({"valve": valve}, now) or not stratz.token():
+        raise ValueError("local statistics inputs unavailable")
+    raw = data.collect(local_valve=valve)
+    if raw.get("source") != "stratz" or build_feed.valve_problem(raw, now):
+        raise ValueError("incomplete local statistics")
+    data.save_newer(build_feed.compact_stats(raw), folder / "stats.json", have_at, read_stats,
+                    strict=True, public=True)
+
+
+def check_positions(row, items, pro, now):
+    positions = {(hero, role): entry for hero, roles in (pro or {}).get("heroes", {}).items()
+                 for role, entry in roles.items()}
+    stale = sum(now - entry.get("fetched_at", 0) > PRO_MAX_AGE for entry in positions.values())
+    row["stale_positions"] = stale
+    expected = {(hero, role) for hero, roles in items["heroes"].items() for role in roles} if items else None
+    row["missing_positions"] = len(expected - positions.keys()) if items else None
+    row["extra_positions"] = len(positions.keys() - expected) if items else None
+    row["incomplete"] = bool(pro and pro.get("incomplete"))
+    if row["incomplete"]:
+        row["message"] += " · сбор не завершён"
+    if stale:
+        row["message"] += f" · устарели {stale} поз."
+    row["warning"] |= row["incomplete"] or bool(stale)
 
 
 def mirror(folder, now=None):
@@ -35,28 +58,44 @@ def mirror(folder, now=None):
                                    ("dark_carnival", dark_carnival.FORMAT, dark_carnival.load)):
         path = folder / (name + ".json")
         have = loader(path)
-        stamp = have.fetched_at if name == "stats" and have else (have or {}).get("fetched_at", 0)
+        stamp = have.fetched_at if name == "stats" and have else (have or {}).get("fetched_at") or 0
         try:
             data.download_newer(data.FEED_URL.rsplit("/", 1)[0] + "/" + name + ".json",
-                                path, version, stamp, loader, strict=True)
+                                path, version, stamp, loader, strict=True, https_only=True, public=True)
         except Exception as e:
             errors[name] = type(e).__name__
-    stats, items, pro = read_stats(folder / "stats.json"), builds.load(folder / "builds.json"), protracker.load(folder / "protracker.json")
+    stats = read_stats(folder / "stats.json")
+    age = now - stats.fetched_at if stats else None
+    if age is None or ("stats" in errors and age >= build_feed.RUN_EVERY) or age > 2 * build_feed.RUN_EVERY:
+        try:
+            rebuild_stats(folder, stats.fetched_at if stats else 0, now)
+            stats = read_stats(folder / "stats.json")
+            errors.pop("stats", None)
+        except Exception as e:
+            errors["stats"] = type(e).__name__
+    items = builds.load(folder / "builds.json")
+    pro = protracker.load(folder / "protracker.json")
     carnival = dark_carnival.load(folder / "dark_carnival.json")
+    model = draft_prediction.load_weekly(folder / draft_prediction.FILENAME)
     checks = []
     for name, stamp, age in (("stats", stats.fetched_at if stats else None, 36 * 3600),
                               ("builds", (items or {}).get("fetched_at"), 48 * 3600),
-                              ("protracker", (pro or {}).get("fetched_at"), 8 * 86400),
+                              ("protracker", (pro or {}).get("fetched_at"), PRO_MAX_AGE),
+                              ("draft_prediction", model.fetched_at if model else None, 36 * 3600),
                               ("dark_carnival", (carnival or {}).get("fetched_at"), 36 * 3600)):
         text, warning = freshness.describe(name, stamp, age, errors.get(name), now)
         checks.append({"name": name, "fetched_at": stamp, "warning": warning, "message": text})
-    health = {"checked_at": now, "files": checks, "protracker": freshness.pro_summary(pro, now)}
+        if name == "protracker":
+            check_positions(checks[-1], items, pro, now)
+    health = {"checked_at": now, "warning": any(row["warning"] for row in checks),
+              "files": checks, "protracker": freshness.pro_summary(pro, now)}
     target = folder / "health.json"
     tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(health), encoding="utf-8")
+    tmp.write_text(json.dumps(health, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.chmod(0o644)
     tmp.replace(target)
     print(json.dumps(health), flush=True)
-    return not any(row["warning"] for row in checks)
+    return not health["warning"]
 
 
 if __name__ == "__main__":

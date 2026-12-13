@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -48,6 +49,10 @@ DEFAULT_TIER_DESC = {
     "C": "Слабее остальных",
     "N": "Новые — пока мало побед, чтобы дать тир",
 }
+
+
+class TelegramLoginRequired(RuntimeError):
+    """The scheduled collector needs an authorized Telegram account."""
 
 
 def _fmt_int_spaced(val):
@@ -156,6 +161,8 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
     for h in (boot or {}).get("heroes") or ():
         if isinstance(h, dict) and h.get("id") is not None:
             boot_by_id[int(h["id"])] = h
+    if not boot_by_id:
+        raise ValueError("Empty bootstrap hero list")
 
     hg_heroes = ((ev or {}).get("hg") or {}).get("heroes") or {}
     if isinstance(hg_heroes, list):
@@ -336,6 +343,8 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
         "souvenirs_catalog": souv_catalog,
         "upgrades": upgrades_block,
     }
+    if not any(h["wr_num"] is not None and 0 <= h["wr_num"] <= 100 for h in heroes_out):
+        raise ValueError("No usable event win rates")
     if not dark_carnival.valid_catalog(result):
         raise ValueError("Converted @KSGDOTA_bot payload failed format-4 catalog validation")
     return result
@@ -348,9 +357,9 @@ def _api_get(endpoint, init_data, base_url=API_BASE):
         headers={
             "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36",
             "Accept": "application/json",
-            "X-Init-Data": init_data,
         },
     )
+    req.add_unredirected_header("X-Init-Data", init_data)
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.load(resp)
 
@@ -361,7 +370,12 @@ async def _request_init_data_telethon(api_id, api_hash, session_str, bot_usernam
     from telethon.sessions import StringSession
     from telethon.tl.functions.messages import RequestWebViewRequest
 
-    async with TelegramClient(StringSession(session_str), int(api_id), str(api_hash)) as client:
+    # The context manager can start interactive login, which a timer cannot complete.
+    client = TelegramClient(StringSession(session_str), int(api_id), str(api_hash))
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            raise TelegramLoginRequired
         peer = await client.get_input_entity(bot_username)
         res = await client(RequestWebViewRequest(
             peer=peer,
@@ -375,6 +389,8 @@ async def _request_init_data_telethon(api_id, api_hash, session_str, bot_usernam
         if not init_list:
             raise RuntimeError("Telegram RequestWebView returned URL without tgWebAppData fragment")
         return init_list[0]
+    finally:
+        await client.disconnect()
 
 
 def fetch_init_data_from_env():
@@ -385,7 +401,7 @@ def fetch_init_data_from_env():
     api_hash = (os.environ.get("TG_API_HASH") or "").strip()
     session_str = (os.environ.get("TG_SESSION") or "").strip()
     if not (api_id and api_hash and session_str):
-        raise RuntimeError(
+        raise TelegramLoginRequired(
             "Telegram credentials missing: set TG_API_ID, TG_API_HASH, and TG_SESSION "
             "(run `python carnival_sync.py --login` once) or pass --init-data / KSG_INIT_DATA."
         )
@@ -395,12 +411,16 @@ def fetch_init_data_from_env():
 def save_catalog(catalog, target):
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    if dark_carnival.load(tmp) is None:
+    with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as handle:
+        tmp = Path(handle.name)
+    try:
+        tmp.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        if dark_carnival.load(tmp) is None:
+            raise ValueError(f"Refusing to write invalid dark_carnival catalog to {target}")
+        tmp.chmod(0o644)
+        tmp.replace(target)
+    finally:
         tmp.unlink(missing_ok=True)
-        raise ValueError(f"Refusing to write invalid dark_carnival catalog to {target}")
-    tmp.replace(target)
 
 
 def due(path, now=None):
@@ -408,7 +428,8 @@ def due(path, now=None):
     if not existing:
         return True
     now = time.time() if now is None else now
-    return now - existing.get("fetched_at", 0) >= DAILY
+    stamp = existing.get("fetched_at")
+    return not stamp or not 0 <= now - stamp < DAILY
 
 
 def _detect_browser_channel():
@@ -593,18 +614,29 @@ def main(argv=None):
     if args.login:
         interactive_login()
         return 0
-    sync(
-        args.to,
-        init_data=args.init_data,
-        daily=args.daily,
-        force=args.force,
-        boot_json=args.bootstrap_json,
-        event_json=args.event_json,
-        use_web=args.web,
-        headless=not args.visible,
-        web_timeout=240 if args.visible else 90,
-        publish_feed=args.publish_feed,
-    )
+    try:
+        sync(
+            args.to,
+            init_data=args.init_data,
+            daily=args.daily,
+            force=args.force,
+            boot_json=args.bootstrap_json,
+            event_json=args.event_json,
+            use_web=args.web,
+            headless=not args.visible,
+            web_timeout=240 if args.visible else 90,
+            publish_feed=args.publish_feed,
+        )
+    except TelegramLoginRequired:
+        print("Telegram authorization missing or expired. Check credentials and run --login manually.", file=sys.stderr)
+        return 1
+    except urllib.error.HTTPError as exc:
+        print(f"Carnival update failed (HTTP {exc.code})", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        # Upstream errors may include private request headers or session data.
+        print(f"Carnival update failed ({type(exc).__name__})", file=sys.stderr)
+        return 1
     return 0
 
 

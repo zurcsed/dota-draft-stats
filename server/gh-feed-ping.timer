@@ -1,0 +1,8 @@
+[Unit]
+Description=Dispatch the shared feed every six hours, 30 minutes after GitHub's schedule
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:47:00 UTC
+
+[Install]
+WantedBy=timers.target
