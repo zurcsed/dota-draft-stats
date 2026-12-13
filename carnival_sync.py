@@ -230,6 +230,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                     souv_map[stl] = slugs
 
             items_clean = []
+            build_title = ""
             for it in (g.get("items") or ())[:8]:
                 if not isinstance(it, dict) or not it.get("key"):
                     continue
@@ -242,6 +243,35 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                     "pick": round(float(it.get("share") or 0)),
                     "wr": _fmt_pct(it.get("wr")) or "",
                 })
+            if not items_clean:
+                bld = g.get("bld") if isinstance(g.get("bld"), dict) else {}
+                norm = bld.get("normal") if isinstance(bld.get("normal"), dict) else {}
+                imba = bld.get("imba") if isinstance(bld.get("imba"), dict) else {}
+                build_title = str(norm.get("title") or imba.get("title") or "").strip()
+                seen_keys = set()
+                for src_bld in (norm, imba):
+                    for it in (src_bld.get("items") or ()):
+                        if not isinstance(it, dict) or not it.get("key") or it.get("relic"):
+                            continue
+                        ikey = str(it["key"])
+                        if ikey in seen_keys:
+                            continue
+                        seen_keys.add(ikey)
+                        cost_val = it.get("cost")
+                        items_clean.append({
+                            "name": it.get("name") or _nice_name(ikey),
+                            "id": f"item_{ikey}",
+                            "slug": ikey,
+                            "icon": f"ksg_items/{ikey}.png",
+                            "pick": 0,
+                            "wr": "",
+                            "cost": _fmt_int_spaced(cost_val) if isinstance(cost_val, (int, float)) and cost_val > 0 else "",
+                            "from_build": True,
+                        })
+                        if len(items_clean) >= 8:
+                            break
+                    if len(items_clean) >= 8:
+                        break
 
             partners_clean = []
             for pt in (g.get("partners") or ())[:3]:
@@ -286,6 +316,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                 "relics": relics or list(old_h.get("relics") or ()),
                 "souv": souv_map or dict(old_h.get("souv") or {}),
                 "items": items_clean,
+                "build_title": build_title,
                 "partners": partners_clean,
                 "tips": tips,
                 "upgrades": up_plans,
