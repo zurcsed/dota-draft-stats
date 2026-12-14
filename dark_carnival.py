@@ -1,7 +1,7 @@
 """Offline guide & reference engine for Dota 2's Dark Carnival («Балаган безумия»).
 
-All data is parsed from battlepass.ru by carnival_scrape.py into assets/dark_carnival.json
-(bundled inside the EXE) with zero runtime network requests.
+The shared feed supplies the validated @KSGDOTA_bot catalog. A bundled copy of
+assets/dark_carnival.json keeps the guide available offline.
 """
 import json
 import re

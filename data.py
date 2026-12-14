@@ -277,11 +277,13 @@ def download_shared(name, path, file_format, have_at=0, check=None):
     raise error
 
 
-def download_newer(url, path, file_format, have_at=0, check=None, strict=False, *, https_only=False, public=False):
+def download_newer(url, path, file_format, have_at=0, check=None, strict=False, *, https_only=False, public=False,
+                   min_stamp=None):
     """Save the JSON file at `url` to `path` when it has `file_format` and is newer ("fetched_at") than
     `have_at`; True if it did. A file of another format (a newer program's) is left alone. `check(path)`
     reads the downloaded copy back: a file it can't read (None or an error) replaces nothing.
-    In strict mode the caller can distinguish a valid unchanged file from a failed source."""
+    In strict mode the caller can distinguish a valid unchanged file from a failed source.
+    min_stamp reports a stale upstream after saving any usable improvement to the local copy."""
     if https_only and not url.startswith("https://"):
         raise ValueError("the draft model requires HTTPS")
     request = urllib.request.Request(url, headers={"User-Agent": "dota-draft-helper", "Cache-Control": "no-cache"})
@@ -293,7 +295,10 @@ def download_newer(url, path, file_format, have_at=0, check=None, strict=False, 
         if strict:
             raise ValueError("файл данных другой версии — обнови программу")
         return False
-    return save_newer(raw, path, have_at, check, strict, public=public)
+    saved = save_newer(raw, path, have_at, check, strict, public=public)
+    if min_stamp is not None and raw["fetched_at"] < min_stamp:
+        raise ValueError("stale feed publication")
+    return saved
 
 
 def save_newer(raw, path, have_at, check, strict=False, *, public=False):

@@ -35,7 +35,7 @@ Windows, один файл, установка не нужна. Что ново�
 
 - **Драфт** — прогноз и рекомендации по публичным матчам All Pick за последние 7 дней по всем рангам. Сервер пересчитывает таблицу ежедневно. Для выбора героев по позициям и резервной статистики используется STRATZ.
 - **Билд** — предметы и нетворс из STRATZ. Сервер ежедневно считает раскачки, таланты и стартовые закупы по матчам за семь дней. В первую очередь учитываются игры из STRATZ и матчи Valve с рейтингом от 7000. Для редких позиций сервер добирает игры через OpenDota. Для каждой позиции используется самый популярный аспект героя.
-- **Балаган безумия** — сервер ежедневно обновляет справочник из @KSGDOTA_bot.
+- **Балаган безумия** — сервер раз в день запрашивает справочник у @KSGDOTA_bot. Если Telegram недоступен, остаётся последняя проверенная копия.
 
 **Данные: [Dota Pro Tracker](https://dota2protracker.com/)** — в предыдущих версиях раскачки, таланты и начальный закуп использовались по договорённости с сайтом.
 
@@ -79,7 +79,7 @@ The build page suggests up to five items for your hero and position against the 
 
 Only public statistics and Valve's official Game State Integration are used; game memory is never read. Once a day, while Dota 2 is running, the app sends our server a random install number and its version to count users; nothing else is sent and IP addresses are not stored.
 
-Skill orders, talents and starting items are calculated daily using STRATZ match data, high-MMR games from Valve and additional matches found through OpenDota. The server also refreshes the Dark Carnival catalog daily from @KSGDOTA_bot.
+Skill orders, talents and starting items are calculated daily using STRATZ match data, high-MMR games from Valve and additional matches found through OpenDota. The server requests the Dark Carnival catalog from @KSGDOTA_bot daily and keeps the last verified copy if Telegram is unavailable.
 
 **Data: [Dota Pro Tracker](https://dota2protracker.com/)** — previous versions used skill orders, talents and starting items by agreement with the site.
 

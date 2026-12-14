@@ -49,9 +49,18 @@ def check_positions(row, items, pro, now):
     row["warning"] |= row["incomplete"] or bool(stale)
 
 
+def last_rebuild(path):
+    try:
+        stamp = json.loads(path.read_text(encoding="utf-8")).get("stats_rebuilt_at")
+        return stamp if data.valid_stamp(stamp) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def mirror(folder, now=None):
     now = time.time() if now is None else now
     folder.mkdir(parents=True, exist_ok=True)
+    target = folder / "health.json"
     errors = {}
     for name, version, loader in (("stats", data.CACHE_FORMAT, read_stats),
                                    ("builds", builds.FORMAT, builds.load),
@@ -61,18 +70,29 @@ def mirror(folder, now=None):
         stamp = have.fetched_at if name == "stats" and have else (have or {}).get("fetched_at") or 0
         try:
             data.download_newer(data.FEED_URL.rsplit("/", 1)[0] + "/" + name + ".json",
-                                path, version, stamp, loader, strict=True, https_only=True, public=True)
+                                path, version, stamp, loader, strict=True, https_only=True, public=True,
+                                min_stamp=now - 2 * build_feed.RUN_EVERY if name == "stats" else None)
         except Exception as e:
             errors[name] = type(e).__name__
     stats = read_stats(folder / "stats.json")
-    age = now - stats.fetched_at if stats else None
-    if age is None or ("stats" in errors and age >= build_feed.RUN_EVERY) or age > 2 * build_feed.RUN_EVERY:
-        try:
-            rebuild_stats(folder, stats.fetched_at if stats else 0, now)
-            stats = read_stats(folder / "stats.json")
+    rebuilt_at = None
+    if "stats" in errors or not stats or now - stats.fetched_at > 2 * build_feed.RUN_EVERY:
+        # During one outage, throttle only successful local rebuilds. A healthy Pages read resets the timer.
+        previous = last_rebuild(target)
+        if (previous and 0 <= now - previous < build_feed.RUN_EVERY and stats
+                and now - stats.fetched_at < build_feed.RUN_EVERY):
+            rebuilt_at = previous
             errors.pop("stats", None)
-        except Exception as e:
-            errors["stats"] = type(e).__name__
+        else:
+            try:
+                rebuild_stats(folder, stats.fetched_at if stats else 0, now)
+                stats = read_stats(folder / "stats.json")
+                if not stats or now - stats.fetched_at >= build_feed.RUN_EVERY:
+                    raise ValueError("local statistics were not refreshed")
+                rebuilt_at = now
+                errors.pop("stats", None)
+            except Exception as e:
+                errors["stats"] = type(e).__name__
     items = builds.load(folder / "builds.json")
     pro = protracker.load(folder / "protracker.json")
     carnival = dark_carnival.load(folder / "dark_carnival.json")
@@ -89,7 +109,8 @@ def mirror(folder, now=None):
             check_positions(checks[-1], items, pro, now)
     health = {"checked_at": now, "warning": any(row["warning"] for row in checks),
               "files": checks, "protracker": freshness.pro_summary(pro, now)}
-    target = folder / "health.json"
+    if rebuilt_at is not None:
+        health["stats_rebuilt_at"] = rebuilt_at
     tmp = target.with_suffix(".tmp")
     tmp.write_text(json.dumps(health, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.chmod(0o644)
