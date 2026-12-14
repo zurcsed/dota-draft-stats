@@ -41,6 +41,7 @@ API_BASE = "https://62-83-121-66.sslip.io"
 BOT_USERNAME = "KSGDOTA_bot"
 WEB_PROFILE_DIR = paths.CACHE / "tg_web_profile"
 DAILY = 22 * 3600  # skip if target file is already fresh (< 22 hours old)
+MIN_WIN_RATE_COVERAGE = 0.9  # Allow occasional gaps in the event stats.
 BRANCH_IDS = ("power", "res", "atk", "spell", "surv", "shop", "disc", "luck")
 DEFAULT_TIER_DESC = {
     "S": "Лучшие — чаще всех побеждают на всех сложностях",
@@ -95,13 +96,13 @@ def _load_hero_manifest():
     return {int(h["id"]): h for h in rows}
 
 
-def _convert_hero_upgrades(upg_obj):
+def _convert_hero_upgrades(upg_obj, previous=None):
     """Convert KSGDota {steps: [{pts, n}], order: [[row, col], ...]} into {budget_str: {branch_id: [1..8]}}."""
+    out = dict(previous or {})
     if not isinstance(upg_obj, dict):
-        return {}
+        return out
     steps = upg_obj.get("steps") or ()
     order = upg_obj.get("order") or ()
-    out = {}
     for st in steps:
         pts = st.get("pts")
         count = int(st.get("n") or 0)
@@ -115,7 +116,9 @@ def _convert_hero_upgrades(upg_obj):
             if 0 <= r_idx < len(BRANCH_IDS) and 0 <= n_idx < 8:
                 bid = BRANCH_IDS[r_idx]
                 by_branch.setdefault(bid, set()).add(n_idx + 1)
-        out[str(int(pts))] = {bid: sorted(nodes) for bid, nodes in by_branch.items()}
+        budget = str(int(pts))
+        if by_branch or budget not in out:
+            out[budget] = {bid: sorted(nodes) for bid, nodes in by_branch.items()}
     # Ensure budget "6" falls back to power 1..4 if empty while budget "12" starts with power 1..4
     if "6" in out and not out["6"]:
         b12 = out.get("12") or {}
@@ -175,6 +178,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
     tiers_out = []
     heroes_out = []
     seen_ids = set()
+    fresh_win_rates = 0
 
     for tblock in (ev or {}).get("tiers") or ():
         tkey = str(tblock.get("tier") or "N")
@@ -194,16 +198,21 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
             slug = mh.get("short") or bh.get("key") or old_h.get("slug") or name.lower().replace(" ", "_")
             is_free = bool(row.get("free")) if "free" in row else bool(old_h.get("free"))
             cost = 0 if is_free else 100
-            is_new = bool(row.get("new"))
+            is_new = bool(row.get("new", old_h.get("is_new")))
             role = row.get("note") or old_h.get("role") or ""
 
             wr_raw = g.get("wr")
-            wr_num = round(float(wr_raw), 1) if isinstance(wr_raw, (int, float)) else None
-            wr_str = _fmt_pct(wr_num) if wr_num is not None else None
-            str_str = _fmt_str_delta(g.get("str"))
-            rank_str = f"#{g['rank']}/{g['of']}" if g.get("rank") and g.get("of") else None
-            pick_str = _fmt_pct(g.get("pick")) if isinstance(g.get("pick"), (int, float)) else None
-            runs_str = _fmt_int_spaced(g.get("runs")) if g.get("runs") else None
+            if type(wr_raw) in (int, float) and 0 <= wr_raw <= 100:
+                fresh_win_rates += 1
+                wr_num = round(float(wr_raw), 1)
+                wr_str = _fmt_pct(wr_num)
+            else:
+                wr_num = old_h.get("wr_num")
+                wr_str = old_h.get("wr")
+            str_str = _fmt_str_delta(g.get("str")) or old_h.get("str")
+            rank_str = f"#{g['rank']}/{g['of']}" if g.get("rank") and g.get("of") else old_h.get("rank")
+            pick_str = _fmt_pct(g["pick"]) if type(g.get("pick")) in (int, float) else old_h.get("pick")
+            runs_str = _fmt_int_spaced(g.get("runs")) or old_h.get("runs")
 
             relics = []
             for r in (g.get("relics") or ())[:6]:
@@ -301,7 +310,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
             if not tips:
                 tips = list(old_h.get("tips") or ())
 
-            up_plans = _convert_hero_upgrades(g.get("upg")) or dict(old_h.get("upgrades") or {})
+            up_plans = _convert_hero_upgrades(g.get("upg"), old_h.get("upgrades"))
 
             heroes_out.append({
                 "id": hid,
@@ -322,9 +331,9 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                 "runs": runs_str,
                 "relics": relics or list(old_h.get("relics") or ()),
                 "souv": souv_map or dict(old_h.get("souv") or {}),
-                "items": items_clean,
-                "build_title": build_title,
-                "partners": partners_clean,
+                "items": items_clean or list(old_h.get("items") or ()),
+                "build_title": build_title or old_h.get("build_title") or "",
+                "partners": partners_clean or list(old_h.get("partners") or ()),
                 "tips": tips,
                 "upgrades": up_plans,
             })
@@ -343,8 +352,9 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
         "souvenirs_catalog": souv_catalog,
         "upgrades": upgrades_block,
     }
-    if not any(h["wr_num"] is not None and 0 <= h["wr_num"] <= 100 for h in heroes_out):
-        raise ValueError("No usable event win rates")
+    expected = max(len(heroes_out), len(old_heroes_by_id))
+    if fresh_win_rates < expected * MIN_WIN_RATE_COVERAGE:
+        raise ValueError(f"Incomplete event win rates: {fresh_win_rates}/{expected}")
     if not dark_carnival.valid_catalog(result):
         raise ValueError("Converted @KSGDOTA_bot payload failed format-4 catalog validation")
     return result

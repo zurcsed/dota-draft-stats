@@ -220,11 +220,20 @@ def load(path=None, *, checkpoint=False):
                    key=lambda raw: raw["fetched_at"], default=None)
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return parse(raw, checkpoint=checkpoint)
+
+
+def parse(raw, *, checkpoint=False):
+    """Validate a downloaded or saved build without modifying the input."""
+    try:
         if raw.get("format") != FORMAT:
             return None
-        raw["heroes"] = {int(h): {int(p): b for p, b in positions.items()} for h, positions in raw["heroes"].items()}
-        return raw if checkpoint or valid_builds(raw) else None
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        heroes = {int(h): {int(p): b for p, b in positions.items()} for h, positions in raw["heroes"].items()}
+        normalized = dict(raw, heroes=heroes)
+        return normalized if checkpoint or valid_builds(normalized) else None
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return None
 
 

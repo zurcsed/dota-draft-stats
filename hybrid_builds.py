@@ -134,9 +134,10 @@ def summarize(rows, tree, abilities, now):
     def top(table, count):
         return sorted(table.items(), key=lambda pair: (-pair[1].total(), pair[0]))[:count]
 
-    total = sum(stats.total() for stats in orders.values())
+    skill_games = sum(stats.total() for stats in orders.values())
+    start_games = sum(stats.total() for stats in starts.values())
     skills = [{"order": list(order), "games": stats.total(), "wins": stats[1],
-               "win_rate": _rate(stats[1], stats.total()), "share": _rate(stats.total(), total)}
+               "win_rate": _rate(stats[1], stats.total()), "share": _rate(stats.total(), skill_games)}
               for order, stats in top(orders, protracker.TOP_ORDERS)]
     start = [{"items": list(items), "games": stats.total(), "win_rate": _rate(stats[1], stats.total())}
              for items, stats in top(starts, protracker.TOP_STARTS)]
@@ -149,6 +150,7 @@ def summarize(rows, tree, abilities, now):
                     "share": _rate(picks[aid].total(), count) or 0} for aid in pair]
         talents.append({"level": level, "options": options})
     return {"games": len(rows), "win_rate": _rate(sum(r[1] for r in rows), len(rows)),
+            "skill_games": skill_games, "start_games": start_games,
             "variant": variant, "skills": skills, "start": start, "talents": talents, "items": [],
             "days": WINDOW // DAY, "patch": rows[0][5], "latest_match_at": rows[0][6],
             "fetched_at": now, "v": protracker.ITEM_VERSION}
@@ -241,6 +243,17 @@ def valve_ids(path, now):
                           "AND (started_at IS NULL OR started_at>=?) ORDER BY mmr DESC, seen_at DESC",
                           (now - WINDOW, now - 90 * 60, now - WINDOW))
         return [mid for (mid,) in rows]
+
+
+def priority_candidates(guides, live, seen, remaining):
+    """Reserve half the requests for thin roles and share the rest between priority sources."""
+    limit = max(0, remaining // 2) * BATCH
+    guides = list(dict.fromkeys(mid for mid in guides if mid not in seen))
+    known = seen.union(guides)
+    live = list(dict.fromkeys(mid for mid in live if mid not in known))
+    guide_count = min(len(guides), limit - min(len(live), limit // 2))
+    return ([(mid, "guide") for mid in guides[:guide_count]]
+            + [(mid, "valve") for mid in live[:limit - guide_count]])
 
 
 def opendota_ids(hero, now, limit=800):
@@ -339,7 +352,7 @@ def thin_roles(jobs, heroes, minimum=1):
     result = {}
     for h, p in jobs:
         row = heroes.get(h, {}).get(p, {})
-        count = row.get("games", 0) if row.get("skills") and row.get("start") else 0
+        count = min(row.get("skill_games", 0), row.get("start_games", 0))
         if count < minimum:
             result[h, p] = count
     return result
@@ -381,9 +394,14 @@ def publish(db, catalog, trees, out, now):
         return False
     counts = dict(db.execute("SELECT source, count(*) FROM games WHERE started BETWEEN ? AND ? GROUP BY source",
                              (now - WINDOW, now)))
-    raw = {"format": protracker.FORMAT, "fetched_at": now, "source": "STRATZ + Valve/OpenDota",
-           "source_url": "https://stratz.com/", "attribution": "STRATZ (https://stratz.com/) — match data, "
-           "Valve (https://www.dota2.com/) and OpenDota (https://www.opendota.com/) — match selection",
+    sources = ["STRATZ"]
+    credits = ["STRATZ (https://stratz.com/) — match data"]
+    for name, url in (("Valve", "https://www.dota2.com/"), ("OpenDota", "https://www.opendota.com/")):
+        if counts.get(name.lower()):
+            sources.append(name)
+            credits.append(f"{name} ({url}) — match selection")
+    raw = {"format": protracker.FORMAT, "fetched_at": now, "source": " + ".join(sources),
+           "source_url": "https://stratz.com/", "attribution": ", ".join(credits),
            "matches_by_source": counts, "heroes": heroes, "pending": [], "refused": [], "incomplete": False}
     if not protracker.valid_builds(raw):
         raise ValueError("invalid aggregated builds")
@@ -409,11 +427,7 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE):
             guides = guide_ids(client, jobs, now)
             live = valve_ids(mmr_path, now)
             print(f"Candidates: {len(guides)} STRATZ guides, {len(live)} Valve games, {len(seen)} cached", flush=True)
-            high = [(mid, "guide") for mid in guides if mid not in seen]
-            # Keep a budget for targeted games, even after a long break in the daily schedule.
-            limit = max(0, (client.limit - client.used()) * BATCH // 2 - len(high))
-            unique = seen.union(guides)
-            high.extend((mid, "valve") for mid in islice((i for i in live if i not in unique), limit))
+            high = priority_candidates(guides, live, seen, client.limit - client.used())
             received, tried = download(client, high, seen, catalog, trees, now)
             print(f"Priority games: {received}/{tried} received", flush=True)
             supplement(client, jobs, seen, catalog, trees, now)

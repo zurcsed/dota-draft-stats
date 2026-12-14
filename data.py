@@ -32,6 +32,8 @@ FEED_URL = "https://zurcsed.github.io/dota-draft-stats/stats.json"  # feed-repo/
 FEED_TTL = 2 * 3600  # the feed is rebuilt every 6 hours; checking every 2 is cheap (one ~350 KB file)
 BACKUP_FEED = "https://drafthelper.ru/stats.json"
 BACKUP_LAG = 7 * 3600  # one 6-hour publication interval plus the hourly mirror check
+STATS_MAX_AGE = 12 * 3600
+DAILY_MAX_AGE = 36 * 3600
 REQUEST_PAUSE = 1.1  # free tier allows 60 requests per minute
 VALVE_FILE = paths.CACHE / "valve_stats.json"  # written by valve_export.py
 VALVE_MAX_AGE = 3 * 24 * 3600  # the newest match in it may be this old, else STRATZ's numbers stay
@@ -266,14 +268,31 @@ def feed_candidates(url):
         yield BACKUP_FEED.rsplit("/", 1)[0] + "/" + url.rsplit("/", 1)[1]
 
 
-def download_shared(name, path, file_format, have_at=0, check=None):
+class StaleFeed(ValueError):
+    def __init__(self, stamp, saved):
+        super().__init__("stale feed publication")
+        self.stamp = stamp
+        self.saved = saved
+
+
+def download_shared(name, path, file_format, have_at=0, check=None, *, https_only=False):
     error = None
-    for url in feed_candidates(feed_file_url(name + ".json")):
+    primary = feed_file_url(name + ".json")
+    stale = None
+    for url in feed_candidates(primary):
         try:
-            return download_newer(url, path, file_format, have_at, check, strict=True,
-                                  https_only=url.startswith("https://"))
+            check_age = url == primary and feed_url() == FEED_URL
+            saved = download_newer(url, path, file_format, have_at, check, strict=True,
+                                   https_only=url.startswith("https://") or (https_only and not url.startswith("file:")),
+                                   min_stamp=time.time() - DAILY_MAX_AGE if check_age else None)
+            return saved or (stale is not None and stale.saved)
+        except StaleFeed as e:
+            stale = e
+            have_at = max(have_at, e.stamp)
         except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
             error = e
+    if stale is not None:
+        return stale.saved
     raise error
 
 
@@ -297,7 +316,7 @@ def download_newer(url, path, file_format, have_at=0, check=None, strict=False, 
         return False
     saved = save_newer(raw, path, have_at, check, strict, public=public)
     if min_stamp is not None and raw["fetched_at"] < min_stamp:
-        raise ValueError("stale feed publication")
+        raise StaleFeed(raw["fetched_at"], saved)
     return saved
 
 
@@ -363,6 +382,8 @@ def fetch(progress=None):
     primary = feed_url()
     if not stratz.token() and primary:
         error = None
+        fallback = None
+        have = load_cache()
         for url in feed_candidates(primary):
             try:
                 raw = _download_feed(url)
@@ -371,16 +392,22 @@ def fetch(progress=None):
                     raise ValueError("пустая статистика")
                 if not valid_stamp(raw["fetched_at"]):
                     raise ValueError("неверная дата статистики")
-                have = load_cache()
+                if fallback and raw["fetched_at"] <= fallback["fetched_at"]:
+                    break
                 if have and raw["fetched_at"] < have.fetched_at:
                     if (primary == FEED_URL and url == BACKUP_FEED
                             and have.fetched_at - raw["fetched_at"] <= BACKUP_LAG
                             and time.time() - have.fetched_at <= 36 * 3600):
                         return have
                     raise ValueError("сервер вернул данные старее сохранённых")
+                if url == FEED_URL and time.time() - raw["fetched_at"] > STATS_MAX_AGE:
+                    fallback = raw
+                    continue
                 return _save(raw)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException) as e:
                 error = e
+        if fallback:
+            return _save(fallback)
         raise error
     return _save(collect(progress))
 

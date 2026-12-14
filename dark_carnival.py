@@ -45,7 +45,11 @@ def valid_catalog(raw):
     branches = up.get("branches") if isinstance(up, dict) else None
     if not isinstance(branches, list) or len(branches) != 8:
         return False
-    return all(isinstance(b, dict) and len(b.get("nodes") or ()) == 8 for b in branches)
+    for branch in branches:
+        nodes = branch.get("nodes") if isinstance(branch, dict) else None
+        if not isinstance(nodes, list) or len(nodes) != 8 or not all(isinstance(n, dict) for n in nodes):
+            return False
+    return True
 
 
 def _read_one(path):
@@ -55,7 +59,7 @@ def _read_one(path):
         return None
     if not valid_catalog(raw):
         return None
-    raw.setdefault("fetched_at", 0)
+    raw["fetched_at"] = raw.get("fetched_at") or 0
     return raw
 
 
@@ -77,22 +81,6 @@ def load(path=None):
             return _cached_bundle
         candidates = [raw for raw in (_read_one(CACHE_FILE), _read_one(CATALOG_FILE)) if raw]
         best = max(candidates, key=lambda raw: raw.get("fetched_at", 0), default=None)
-        if best is None:
-            # Fallback to bundled file only if its basic schema is intact
-            try:
-                raw = json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
-                if (isinstance(raw, dict) and raw.get("format") == FORMAT
-                        and isinstance(raw.get("heroes"), list)
-                        and all(isinstance(h, dict) and type(h.get("id")) is int and h.get("name") for h in raw["heroes"])
-                        and isinstance(raw.get("upgrades"), dict)):
-                    ts = raw.get("fetched_at")
-                    if type(ts) not in (int, float) or not 0 <= ts <= 253402300799:
-                        raw["fetched_at"] = 0
-                    if not isinstance(raw.get("tiers"), list):
-                        raw["tiers"] = []
-                    best = raw
-            except (OSError, ValueError):
-                pass
         if best is None:
             best = {
                 "format": FORMAT,
