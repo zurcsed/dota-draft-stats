@@ -25,14 +25,6 @@ configured() {
     ' "$ENV_FILE"
 }
 
-telegram_configured() {
-    configured TG_API_ID && configured TG_API_HASH && configured TG_SESSION
-}
-
-telegram_ready() {
-    runuser -u collector -- "$APP/.venv/bin/python" -c 'from telethon.sessions import StringSession' 2>/dev/null
-}
-
 # Stop only the timer. A running fetch is allowed to finish.
 pause_timer() {
     if systemctl is-active --quiet "$1" || systemctl is-enabled --quiet "$1"; then
@@ -67,17 +59,6 @@ if [[ "$mode" != --activate ]]; then
     touch "$APP/public/index.html"  # Suppress the directory listing on port 8080.
     chown -R collector:collector "$APP"
 
-    if telegram_configured; then
-        if [[ ! -x "$APP/.venv/bin/python" ]]; then
-            apt-get update -y
-            apt-get install -y python3-venv
-            runuser -u collector -- python3 -m venv "$APP/.venv"
-        fi
-        if ! telegram_ready; then
-            runuser -u collector -- "$APP/.venv/bin/python" -m pip install 'telethon>=1.30,<2'
-        fi
-    fi
-
     for job in valve-collect valve-serve launch-count; do
         install -m 644 "$APP/server/$job.service" /etc/systemd/system/
     done
@@ -96,10 +77,6 @@ else
         fi
     done
 fi
-if telegram_configured && ! telegram_ready; then
-    echo "Telegram support is missing. Run setup.sh --stage with Telegram configured." >&2
-    exit 1
-fi
 systemctl daemon-reload
 if [[ "$mode" == --stage ]]; then
     echo "Staged. Check the changed services and public files, then run bash $APP/server/setup.sh --activate"
@@ -113,12 +90,8 @@ else
     pause_timer protracker-fetch.timer
     echo "Skill builds paused. Set STRATZ_TOKEN in $ENV_FILE."
 fi
-if telegram_configured; then
-    systemctl enable --now carnival-fetch.timer
-else
-    pause_timer carnival-fetch.timer
-    echo "Carnival paused. Set TG_API_ID, TG_API_HASH and TG_SESSION in $ENV_FILE."
-fi
+# Only GitHub Actions refreshes the catalog. The server mirrors it from Pages.
+pause_timer carnival-fetch.timer
 if configured GH_FEED_TOKEN; then
     systemctl enable --now gh-feed-ping.timer
 else

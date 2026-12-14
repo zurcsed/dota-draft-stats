@@ -6,13 +6,10 @@ souvenirs, winner items, best partners, tips, and per-hero 6..80 upgrade trees w
 Valve VPK upgrade descriptions in assets/dark_carnival.json, validates the format-4 catalog, and
 writes it atomically for the shared feed (`build_feed.py` -> GitHub Pages + HTTPS backup mirror).
 
-Server setup (once):
-    1. On your PC or server (with `pip install telethon`):
-           python carnival_sync.py --login
-       Sign in with your Telegram account (API ID / API Hash from https://my.telegram.org) and copy
-       the printed TG_API_ID / TG_API_HASH / TG_SESSION lines into `/etc/dota-collector.env`.
-    2. Enable the daily systemd timer (`server/carnival-fetch.timer`, installed by `server/setup.sh`):
-           systemctl enable --now carnival-fetch.timer
+GitHub Actions setup:
+    Store TG_API_ID, TG_API_HASH and a dedicated TG_SESSION as repository secrets.
+    Only the refresh step uses them. Keep the PC task and server fetch timer disabled.
+    The server mirrors the validated GitHub Pages catalog without Telegram access.
 
 Manual / offline usage:
     python carnival_sync.py --to cache/dark_carnival.json --daily
@@ -641,7 +638,7 @@ def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, ev
 
 
 def interactive_login():
-    """One-time interactive Telegram login to generate TG_SESSION for /etc/dota-collector.env."""
+    """One-time interactive Telegram login to generate a dedicated TG_SESSION for GitHub Actions."""
     try:
         from telethon.sync import TelegramClient
         from telethon.sessions import StringSession
@@ -651,7 +648,7 @@ def interactive_login():
     api_hash = input("Telegram API Hash: ").strip()
     with TelegramClient(StringSession(), api_id, api_hash) as client:
         session_str = client.session.save()
-    print("\nAdd these 3 lines to /etc/dota-collector.env on your server (chmod 640 root:collector):\n")
+    print("\nSave these values separately as GitHub Actions secrets. Never share them or commit them.\n")
     print(f"TG_API_ID={api_id}")
     print(f"TG_API_HASH={api_hash}")
     print(f"TG_SESSION={session_str}\n")

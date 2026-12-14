@@ -29,7 +29,7 @@ import stratz
 
 MIN_LANE_GAMES = 100  # scoring.MIN_PAIR_GAMES: rarer lane pairs are never used (scoring.py is not in feed-repo)
 PROTRACKER_URL = "https://drafthelper.ru/protracker.json"  # our server (server/setup.sh); PROTRACKER_URL overrides
-CARNIVAL_URL = "https://drafthelper.ru/dark_carnival.json"  # daily @KSGDOTA_bot fetch on our server
+CARNIVAL_URL = "https://drafthelper.ru/dark_carnival.json"  # hourly mirror of the catalog from GitHub Actions
 # the server exports once a day, so its newest match is up to ~a day old; older means it stopped
 VALVE_FRESH_HOURS = 36
 RUN_EVERY = 6 * 3600  # .github/workflows/feed.yml
@@ -112,11 +112,11 @@ def publish_dark_carnival(folder, get):
         raw = get(url)
         if dark_carnival.valid_catalog(raw):
             stamp = raw.get("fetched_at") or 0
-            if stamp >= newest:
+            if 0 < stamp <= time.time() and stamp >= newest:
                 best, newest = raw, stamp
-    seed = dark_carnival.load(dark_carnival.CATALOG_FILE)
-    if seed and (seed.get("fetched_at") or 0) > newest:
-        best, newest = seed, seed.get("fetched_at") or 0
+    seed = dark_carnival.load_published(dark_carnival.CATALOG_FILE)
+    if seed and seed["fetched_at"] > newest:
+        best = seed
     if best:
         _write(folder / "dark_carnival.json", best)
 
@@ -136,7 +136,7 @@ def check_files(folder):
     """Reject a broken or missing file before a Pages deployment replaces the entire feed."""
     for name, loader in (("stats.json", read_stats), ("builds.json", builds.load),
                          ("protracker.json", protracker.load), (draft_prediction.FILENAME, draft_prediction.load_weekly),
-                         ("dark_carnival.json", dark_carnival.load)):
+                         ("dark_carnival.json", dark_carnival.load_published)):
         value = loader(folder / name)
         if not value or (isinstance(value, dict) and not data.valid_stamp(value.get("fetched_at"))):
             return f"Missing or invalid feed file: {name}"

@@ -24,6 +24,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -32,6 +34,27 @@ jobs:
           STRATZ_TOKEN: ${{ secrets.STRATZ_TOKEN }}
           VALVE_STATS_URL: ${{ vars.VALVE_STATS_URL }}  # our server's valve_stats.json; empty = STRATZ's numbers
         run: python build_feed.py site/stats.json
+      - name: Check Dark Carnival refresh interval
+        id: carnival
+        run: |
+          python -c 'import carnival_sync as c; print("due=" + str(c.due("site/dark_carnival.json")).lower())' | tee -a "$GITHUB_OUTPUT"
+      - name: Install Telethon for Dark Carnival
+        if: steps.carnival.outputs.due == 'true'
+        id: telethon
+        continue-on-error: true
+        run: python -m pip install --disable-pip-version-check 'telethon==1.46.0'
+      - name: Refresh Dark Carnival from Telegram
+        if: steps.telethon.outcome == 'success'
+        id: carnival_sync
+        continue-on-error: true
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION: ${{ secrets.TG_SESSION }}
+        run: timeout --kill-after=10s 180s python carnival_sync.py --to site/dark_carnival.json --daily
+      - name: Report Dark Carnival fallback
+        if: steps.carnival.outputs.due == 'true' && steps.carnival_sync.outcome != 'success'
+        run: echo "::warning::Dark Carnival refresh failed. Keeping the previous catalog and its original date."
       - name: Validate all five data files before deploying
         run: python build_feed.py --check-files site
       - uses: actions/configure-pages@v6
