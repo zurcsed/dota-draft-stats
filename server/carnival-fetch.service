@@ -9,6 +9,6 @@ UMask=0022
 WorkingDirectory=/opt/dota-collector
 EnvironmentFile=-/etc/dota-collector.env
 UnsetEnvironment=STEAM_API_KEY STRATZ_TOKEN GH_FEED_TOKEN KSG_INIT_DATA
-ExecStart=/opt/dota-collector/.venv/bin/python /opt/dota-collector/carnival_sync.py --to /opt/dota-collector/public/dark_carnival.json --daily
+ExecStart=/opt/dota-collector/.venv/bin/python /opt/dota-collector/carnival_sync.py --to /opt/dota-collector/public/dark_carnival.json --daily --fallback-feed
 MemoryMax=200M
 TimeoutStartSec=5min

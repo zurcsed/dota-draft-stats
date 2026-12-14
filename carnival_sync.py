@@ -21,10 +21,10 @@ Manual / offline usage:
 """
 import argparse
 import asyncio
+import http.client
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -544,33 +544,77 @@ def fetch_via_telegram_web(*, profile_dir=WEB_PROFILE_DIR, headless=True, timeou
 
 
 def publish_to_feed_repo(catalog_path):
-    """Copy updated dark_carnival.json into feed-repo/assets/ and push to GitHub Pages feed."""
+    """Build one catalog-only commit on the remote tip, independent of the working index."""
     project = Path(__file__).parent
-    feed_repo = project / "feed-repo"
-    if not (feed_repo / ".git").exists():
-        raise RuntimeError(f"feed-repo not found at {feed_repo}")
-    subprocess.run(["git", "-C", str(feed_repo), "pull", "--ff-only"], check=False)
-    dst = feed_repo / "assets" / "dark_carnival.json"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(catalog_path, dst)
-    bundled = project / "assets" / "dark_carnival.json"
-    if bundled.resolve() != Path(catalog_path).resolve():
-        shutil.copy2(catalog_path, bundled)
-    subprocess.run(["git", "-C", str(feed_repo), "add", "assets/dark_carnival.json"], check=True)
-    diff = subprocess.run(["git", "-C", str(feed_repo), "diff", "--cached", "--quiet"])
-    if diff.returncode != 0:
-        subprocess.run(["git", "-C", str(feed_repo), "commit", "-m", "Daily @KSGDOTA_bot dark_carnival.json update"], check=True)
-        subprocess.run(["git", "-C", str(feed_repo), "push", "origin", "main"], check=True)
-        print("Published fresh dark_carnival.json to zurcsed/dota-draft-stats!", file=sys.stderr)
-        return True
-    print("feed-repo dark_carnival.json unchanged.", file=sys.stderr)
+    repo = project / "feed-repo"
+    asset = "assets/dark_carnival.json"
+    catalog = dark_carnival.load(catalog_path)
+    fields = {"format", "fetched_at", "source", "tiers", "heroes", "relics_catalog", "souvenirs_catalog", "upgrades"}
+    if (not catalog or set(catalog) != fields or catalog["source"] != "@KSGDOTA_bot"
+            or not 0 < catalog["fetched_at"] <= time.time()):
+        raise ValueError("Invalid public Dark Carnival catalog")
+    if not (repo / ".git").exists():
+        raise RuntimeError("Missing feed checkout")
+
+    def git(*args, payload=None, index=None):
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        if index:
+            env["GIT_INDEX_FILE"] = str(index)
+        return subprocess.run(["git", "-C", str(repo), *args], input=payload, capture_output=True,
+                              check=True, timeout=90, env=env).stdout.strip().decode("utf-8")
+
+    git("fetch", "--no-tags", "origin", "refs/heads/main:refs/remotes/origin/main")
+    tip = git("rev-parse", "refs/remotes/origin/main")
+    remote = json.loads(git("show", f"{tip}:{asset}"))
+    if not dark_carnival.valid_catalog(remote):
+        raise ValueError("Invalid published catalog")
+    newer = catalog["fetched_at"] > (remote.get("fetched_at") or 0)
+    if newer:
+        payload = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode()
+        with tempfile.TemporaryDirectory() as folder:
+            index = Path(folder) / "index"
+            git("read-tree", tip, index=index)
+            blob = git("hash-object", "-w", "--stdin", payload=payload)
+            git("update-index", "--cacheinfo", f"100644,{blob},{asset}", index=index)
+            tree = git("write-tree", index=index)
+        tip = git("commit-tree", tree, "-p", tip, "-m", "Daily @KSGDOTA_bot dark_carnival.json update")
+        # An intervening update rejects the push. The next run checks the remote date again.
+        git("push", "--no-follow-tags", "origin", f"{tip}:refs/heads/main")
+    if (git("branch", "--show-current") == "main" and not git("status", "--porcelain")
+            and not git("rev-list", "-1", f"{tip}..HEAD")):
+        git("merge", "--ff-only", tip)
+    bundled = project / asset
+    best = catalog if newer else remote
+    if (dark_carnival.load(bundled) or {}).get("fetched_at", 0) < best["fetched_at"]:
+        save_catalog(best, bundled)
+    print("Published Dark Carnival." if newer else "Dark Carnival is already published.", file=sys.stderr)
+    return newer
+
+
+def server_fallback(target):
+    """Use a verified PC publication during a Telegram outage, retaining the real timestamp."""
+    import data
+
+    stamp = (dark_carnival.load_published(target) or {}).get("fetched_at", 0)
+    try:
+        url = data.FEED_URL.rsplit("/", 1)[0] + "/dark_carnival.json"
+        data.download_newer(url, target, dark_carnival.FORMAT, stamp, dark_carnival.load_published,
+                            strict=True, https_only=True, public=True)
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        print(f"Catalog mirror unavailable ({type(exc).__name__})", file=sys.stderr)
+    saved = dark_carnival.load(target)
+    if not saved or not 0 <= time.time() - saved["fetched_at"] <= data.DAILY_MAX_AGE:
+        raise RuntimeError("No recent fallback catalog")
+    print(f"Telegram unavailable, using fallback catalog from {saved['fetched_at']}", file=sys.stderr)
     return False
 
 
 def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, event_json=None,
-         use_web=False, headless=True, web_timeout=90, publish_feed=False, now=None):
+         use_web=False, headless=True, web_timeout=90, publish_feed=False, fallback_feed=False, now=None):
     target = Path(target)
     if daily and not force and not due(target, now=now):
+        if publish_feed:
+            return publish_to_feed_repo(target)
         print(f"{target}: already fresh (<22h old), skipping", file=sys.stderr)
         return False
     if boot_json and event_json:
@@ -579,9 +623,14 @@ def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, ev
     elif use_web:
         boot, ev = fetch_via_telegram_web(headless=headless, timeout_sec=web_timeout)
     else:
-        token = init_data or fetch_init_data_from_env()
-        boot = _api_get("bootstrap", token)
-        ev = _api_get("event", token)
+        try:
+            token = init_data or fetch_init_data_from_env()
+            boot = _api_get("bootstrap", token)
+            ev = _api_get("event", token)
+        except (OSError, http.client.HTTPException) as exc:
+            if not fallback_feed or (isinstance(exc, urllib.error.HTTPError) and exc.code < 500):
+                raise
+            return server_fallback(target)
     base = dark_carnival.load(target) or dark_carnival.load()
     catalog = convert_ksg_payload(boot, ev, base_catalog=base, now=now)
     save_catalog(catalog, target)
@@ -616,6 +665,7 @@ def main(argv=None):
     parser.add_argument("--web", action="store_true", help="Use saved Telegram Web browser profile (no my.telegram.org)")
     parser.add_argument("--visible", action="store_true", help="Show browser window in --web mode (for QR login)")
     parser.add_argument("--publish-feed", action="store_true", help="Push updated dark_carnival.json to feed-repo")
+    parser.add_argument("--fallback-feed", action="store_true", help="Use recent Pages or cached data on network errors")
     parser.add_argument("--init-data", help="Explicit Telegram WebApp initData string (or KSG_INIT_DATA env)")
     parser.add_argument("--bootstrap-json", type=Path, help="Offline /api/bootstrap JSON file")
     parser.add_argument("--event-json", type=Path, help="Offline /api/event JSON file")
@@ -636,6 +686,7 @@ def main(argv=None):
             headless=not args.visible,
             web_timeout=240 if args.visible else 90,
             publish_feed=args.publish_feed,
+            fallback_feed=args.fallback_feed,
         )
     except TelegramLoginRequired:
         print("Telegram authorization missing or expired. Check credentials and run --login manually.", file=sys.stderr)

@@ -6,6 +6,7 @@ assets/dark_carnival.json keeps the guide available offline.
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 import names_ru
@@ -61,6 +62,12 @@ def _read_one(path):
         return None
     raw["fetched_at"] = raw.get("fetched_at") or 0
     return raw
+
+
+def load_published(path):
+    """Reject invalid dates before a remote catalog can replace a working copy."""
+    raw = _read_one(path)
+    return raw if raw and 0 < raw["fetched_at"] <= time.time() else None
 
 
 def _mtime(path):

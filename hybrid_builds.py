@@ -77,12 +77,18 @@ def starting_items(player, items):
     """Reconcile purchases at/before the horn with the first inventory (including duplicates)."""
     stats = player.get("stats") or {}
     purchases = stats.get("itemPurchases") or (player.get("playbackData") or {}).get("purchaseEvents") or []
-    bought = {event["itemId"] for event in purchases if event and type(event.get("time")) in (int, float)
-              and event["time"] <= 0 and event.get("itemId") in items}
+    bought, later = Counter(), set()
+    for event in purchases:
+        if not event or type(event.get("time")) not in (int, float) or event.get("itemId") not in items:
+            continue
+        if event["time"] <= 0:
+            bought[event["itemId"]] += 1
+        else:
+            later.add(event["itemId"])
     reports = stats.get("inventoryReport") or []
     if not bought or not reports or not reports[0]:
         return []  # cannot distinguish sold/refunded items without the opening snapshot
-    result = []
+    result, required = [], Counter()
     for slot in SLOTS:
         item = (reports[0].get(slot) or {}).get("itemId")
         if item is None or item in EXCLUDED_ITEMS:
@@ -92,9 +98,16 @@ def starting_items(player, items):
         name, _, cost, parts, *_ = items[item]
         if not cost or name.startswith("item_recipe_"):
             continue
-        if item not in bought and not (parts and set(parts) <= bought):
+        if item in bought:
+            required[item] += 1
+        elif parts and all(part in bought for part in parts):
+            required.update(parts)
+        else:
             return []  # e.g. inventory sampled after a later purchase
         result.append(item)
+    # Repeated pregame events can be incomplete. Reject ambiguous extras when a later buy is known.
+    if any(required[item] > bought[item] for item in required.keys() & later):
+        return []
     return sorted(result)
 
 
@@ -357,25 +370,33 @@ def download(client, candidates, seen, catalog, trees, now):
     return received, tried
 
 
-def aggregate(db, catalog, trees, now):
+def aggregate(db, catalog, trees, now, contributions=None):
     """Read one role at a time to bound memory even on a full week of matches."""
     heroes = {}
-    cursor = db.execute("SELECT s.hero, s.pos, s.variant, s.win, s.skills, s.items, s.talents, s.patch, g.started "
+    cursor = db.execute("SELECT s.hero, s.pos, s.variant, s.win, s.skills, s.items, s.talents, s.patch, "
+                        "g.started, g.id, g.source "
                         "FROM samples s JOIN games g ON s.game=g.id WHERE g.started BETWEEN ? AND ? "
                         "ORDER BY s.hero, s.pos, g.started DESC, s.game DESC", (now - WINDOW, now))
     for (hero, pos), samples in groupby(cursor, key=lambda row: row[:2]):
         if pos not in catalog["heroes"].get(hero, {}):
             continue
-        rows = []
-        for _, _, variant, win, skills, items, talents, patch, started in samples:
+        rows, sources = [], []
+        for _, _, variant, win, skills, items, talents, patch, started, mid, source in samples:
             order, start, picks = map(json.loads, (skills, items, talents))
             if not all(a in catalog["abilities"] for a in order) or any(a not in trees[hero] for a in picks):
                 continue
             if not all(i in catalog["items"] for i in start):
                 start = []
+            if not (order or start or picks):
+                continue
             rows.append((variant, win, order, start, picks, patch, started))
+            if contributions is not None:
+                sources.append((variant, mid, source))
         if rows:
-            heroes.setdefault(hero, {})[pos] = summarize(rows, trees[hero], catalog["abilities"], now)
+            entry = summarize(rows, trees[hero], catalog["abilities"], now)
+            heroes.setdefault(hero, {})[pos] = entry
+            if contributions is not None:
+                contributions.update((mid, source) for facet, mid, source in sources if facet == entry["variant"])
     return heroes
 
 
@@ -420,15 +441,18 @@ def supplement(client, jobs, seen, catalog, trees, now):
             break
 
 
-def publish(db, catalog, trees, out, now):
-    heroes = aggregate(db, catalog, trees, now)
+def publish(db, catalog, trees, out, now, previous=None):
+    contributions = {}
+    heroes = aggregate(db, catalog, trees, now, contributions)
     jobs = [(h, p) for h, roles in catalog["heroes"].items() for p in roles]
     missing = thin_roles(jobs, heroes)
     if missing:
         print(f"Missing skill orders or starting items for {len(missing)} roles: {list(missing)[:40]}")
         return False
-    counts = dict(db.execute("SELECT source, count(*) FROM games WHERE started BETWEEN ? AND ? GROUP BY source",
-                             (now - WINDOW, now)))
+    if previous is not None and not contributions.keys() - previous:
+        print("No new contributing matches, keeping the existing file")
+        return False
+    counts = dict(Counter(contributions.values()))
     sources = ["STRATZ"]
     credits = ["STRATZ (https://stratz.com/) — match data"]
     for name, url in (("Valve", "https://www.dota2.com/"), ("OpenDota", "https://www.opendota.com/")):
@@ -455,9 +479,9 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE):
     with closing(sqlite3.connect(db_path, timeout=10)) as db:
         init_db(db, now)
         client = Client(db)
-        previous = db.execute("SELECT count(*) FROM games WHERE started IS NOT NULL").fetchone()[0]
-        seen = {mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NOT NULL OR checked>=?",
-                                             (now - 6 * 3600,))}
+        previous = {mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NOT NULL")}
+        seen = previous.union(mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NULL AND checked>=?",
+                                                          (now - 6 * 3600,)))
         try:
             guides = guide_ids(client, jobs, now)
             live = valve_ids(mmr_path, now)
@@ -469,10 +493,7 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE):
         except BudgetExceeded:
             print("Daily STRATZ request limit reached")
         print(f"STRATZ requests: {client.calls} this run, {client.used()} today", flush=True)
-        if db.execute("SELECT count(*) FROM games WHERE started IS NOT NULL").fetchone()[0] <= previous:
-            print("No new matches available, keeping the existing file")
-            return False
-        return publish(db, catalog, trees, out, int(time.time()))
+        return publish(db, catalog, trees, out, int(time.time()), previous)
 
 
 def main():

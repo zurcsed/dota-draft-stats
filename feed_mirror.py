@@ -64,7 +64,7 @@ def mirror(folder, now=None):
     errors = {}
     for name, version, loader in (("stats", data.CACHE_FORMAT, read_stats),
                                    ("builds", builds.FORMAT, builds.load),
-                                   ("dark_carnival", dark_carnival.FORMAT, dark_carnival.load)):
+                                   ("dark_carnival", dark_carnival.FORMAT, dark_carnival.load_published)):
         path = folder / (name + ".json")
         have = loader(path)
         stamp = have.fetched_at if name == "stats" and have else (have or {}).get("fetched_at") or 0
@@ -95,7 +95,7 @@ def mirror(folder, now=None):
                 errors["stats"] = type(e).__name__
     items = builds.load(folder / "builds.json")
     pro = protracker.load(folder / "protracker.json")
-    carnival = dark_carnival.load(folder / "dark_carnival.json")
+    carnival = dark_carnival.load_published(folder / "dark_carnival.json")
     model = draft_prediction.load_weekly(folder / draft_prediction.FILENAME)
     checks = []
     for name, stamp, age in (("stats", stats.fetched_at if stats else None, 36 * 3600),
