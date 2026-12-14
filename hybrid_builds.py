@@ -29,6 +29,7 @@ DB_FILE = paths.CACHE / "hybrid_builds.sqlite"
 MMR_FILE = paths.CACHE / "mmr_pilot.sqlite"
 LAYOUT = paths.BUNDLED / "assets" / "talent_layout.json"
 EXPLORER = "https://api.opendota.com/api/explorer"
+EXPLORER_PAUSE = 10.1  # Explorer costs 10 of the 60 free units per minute (odota/core, svc/web.ts).
 EXCLUDED_ITEMS = {42, 43, 45, 46, 84, 218, 241, 286}  # wards, courier, free teleport, shared tango
 ATTRIBUTES = {730, 5002, 5690}
 SLOTS = [f"item{i}" for i in range(6)] + [f"backPack{i}" for i in range(3)]
@@ -160,6 +161,10 @@ class BudgetExceeded(Exception):
     pass
 
 
+class ExplorerDailyLimit(Exception):
+    pass
+
+
 def init_db(db, now):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS requests(day INTEGER PRIMARY KEY, used INTEGER NOT NULL);
@@ -271,8 +276,9 @@ def opendota_ids(hero, now, limit=800):
         f"ORDER BY start_time DESC LIMIT {per_day})" for day in days)
     request = urllib.request.Request(EXPLORER + "?" + urllib.parse.urlencode({"sql": sql}),
                                      headers={"User-Agent": "dota-draft-helper"})
+    delay = EXPLORER_PAUSE
     for attempt in range(3):
-        time.sleep(1.1)
+        time.sleep(delay)
         try:
             with urllib.request.urlopen(request, timeout=35) as resp:
                 rows = json.load(resp)["rows"]
@@ -291,13 +297,17 @@ def opendota_ids(hero, now, limit=800):
         except urllib.error.HTTPError as exc:
             if exc.code != 429 and not 500 <= exc.code < 600:
                 raise
+            if exc.code == 429:
+                remaining = (exc.headers or {}).get("X-Rate-Limit-Remaining-Day", "").strip()
+                if remaining.removeprefix("-").isdigit() and int(remaining) < 10:
+                    raise ExplorerDailyLimit from exc
             if attempt == 2:
                 raise
-            time.sleep(stratz._retry_pause(exc))
+            delay = max(EXPLORER_PAUSE, stratz._retry_pause(exc, default=61 if exc.code == 429 else 10))
         except (OSError, http.client.HTTPException, json.JSONDecodeError):
             if attempt == 2:
                 raise
-            time.sleep(5)
+            delay = EXPLORER_PAUSE
 
 
 def cache_game(db, mid, match, source, catalog, trees, now):
@@ -373,6 +383,7 @@ def thin_roles(jobs, heroes, minimum=1):
 
 def supplement(client, jobs, seen, catalog, trees, now):
     candidates = {}
+    exhausted = False
     for target, extra in ((TARGET_GAMES, 40), (5, 100), (2, 160), (1, 300)):
         remaining = client.limit - client.used()
         if remaining <= 0:
@@ -384,13 +395,16 @@ def supplement(client, jobs, seen, catalog, trees, now):
         print(f"OpenDota: {len(thin)} roles below {target} usable games for {len(heroes)} heroes", flush=True)
         # Give the least represented heroes priority and share the budget across the rest.
         for hero in heroes:
-            if hero not in candidates:
+            if hero not in candidates and not exhausted:
                 try:
                     candidates[hero] = opendota_ids(hero, now)
+                except ExplorerDailyLimit:
+                    print("OpenDota daily limit reached, using already collected candidates", flush=True)
+                    exhausted = True
                 except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as exc:
                     print(f"OpenDota hero {hero}: {type(exc).__name__}, HTTP {getattr(exc, 'code', '-')}")
                     candidates[hero] = []
-        groups = [list(islice((mid for mid in candidates[h] if mid not in seen), extra)) for h in heroes]
+        groups = [list(islice((mid for mid in candidates.get(h, ()) if mid not in seen), extra)) for h in heroes]
         ordered = ((mid, "opendota") for group in zip_longest(*groups) for mid in group if mid)
         received, tried = download(client, ordered, seen, catalog, trees, now)
         print(f"OpenDota: {received}/{tried} matches received", flush=True)
