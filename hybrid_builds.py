@@ -257,13 +257,18 @@ def priority_candidates(guides, live, seen, remaining):
 
 
 def opendota_ids(hero, now, limit=800):
-    # Spread high-ranked matches over the week. STRATZ often has no data for the newest IDs yet.
+    # A full-week sort times out on popular heroes. Bound each index scan in one Explorer request.
+    if limit <= 0:
+        return []
     start, end = int(now - WINDOW), int(now - 3 * 3600)
-    sql = ("SELECT match_id, start_time, avg_rank_tier FROM public_matches "
-           "WHERE lobby_type = 7 AND game_mode = 22 AND duration >= 900 AND avg_rank_tier >= 70 "
-           f"AND start_time BETWEEN {start} AND {end} "
-           f"AND ({int(hero)} = ANY(radiant_team) OR {int(hero)} = ANY(dire_team)) "
-           f"ORDER BY avg_rank_tier DESC, (match_id % 997), match_id DESC LIMIT {int(limit)}")
+    days = range(start, end + 1, DAY)
+    per_day = (limit + len(days) - 1) // len(days)
+    sql = " UNION ALL ".join(
+        "(SELECT match_id, start_time, avg_rank_tier FROM public_matches "
+        "WHERE lobby_type = 7 AND game_mode = 22 AND duration >= 900 AND avg_rank_tier >= 70 "
+        f"AND start_time BETWEEN {day} AND {min(day + DAY - 1, end)} "
+        f"AND ({int(hero)} = ANY(radiant_team) OR {int(hero)} = ANY(dire_team)) "
+        f"ORDER BY start_time DESC LIMIT {per_day})" for day in days)
     request = urllib.request.Request(EXPLORER + "?" + urllib.parse.urlencode({"sql": sql}),
                                      headers={"User-Agent": "dota-draft-helper"})
     for attempt in range(3):
@@ -271,10 +276,18 @@ def opendota_ids(hero, now, limit=800):
         try:
             with urllib.request.urlopen(request, timeout=35) as resp:
                 rows = json.load(resp)["rows"]
-            # Keep eligible 3–12 hour games as a fallback after likely processed matches.
-            rows.sort(key=lambda r: int(r["start_time"]) > now - 12 * 3600)
-            return [int(r["match_id"]) for r in rows if start <= int(r["start_time"]) <= end
-                    and int(r["avg_rank_tier"]) >= 70]
+            # Even a short first batch should span the week. STRATZ may still be processing recent games.
+            groups = [[] for _ in days]
+            recent = []
+            for row in rows:
+                started, rank = int(row["start_time"]), int(row["avg_rank_tier"])
+                if start <= started <= end and rank >= 70:
+                    group = recent if started > now - 12 * 3600 else groups[(started - start) // DAY]
+                    group.append((rank, started, int(row["match_id"])))
+            daily = [sorted(group, reverse=True) for group in reversed(groups)]
+            ordered = [row for batch in zip_longest(*daily) for row in batch if row]
+            ordered.extend(sorted(recent, reverse=True))
+            return list(dict.fromkeys(mid for _, _, mid in ordered))[:limit]
         except urllib.error.HTTPError as exc:
             if exc.code != 429 and not 500 <= exc.code < 600:
                 raise
