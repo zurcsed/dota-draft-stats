@@ -314,7 +314,8 @@ def opendota_ids(hero, now, limit=800):
                     error = json.loads(exc.read(1024))
                 except (OSError, http.client.HTTPException, ValueError):
                     error = None
-                if not isinstance(error, dict) or error.get("err") != "Error: Query read timeout":
+                if not isinstance(error, dict) or error.get("err") not in (
+                        "Error: Query read timeout", "error: canceling statement due to statement timeout"):
                     raise
             elif exc.code != 429 and not 500 <= exc.code < 600:
                 raise
