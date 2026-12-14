@@ -295,7 +295,15 @@ def opendota_ids(hero, now, limit=800):
             ordered.extend(sorted(recent, reverse=True))
             return list(dict.fromkeys(mid for _, _, mid in ordered))[:limit]
         except urllib.error.HTTPError as exc:
-            if exc.code != 429 and not 500 <= exc.code < 600:
+            # Explorer reports a database read timeout as 400, even for a valid query.
+            if exc.code == 400:
+                try:
+                    error = json.loads(exc.read(1024))
+                except (OSError, http.client.HTTPException, ValueError):
+                    error = None
+                if not isinstance(error, dict) or error.get("err") != "Error: Query read timeout":
+                    raise
+            elif exc.code != 429 and not 500 <= exc.code < 600:
                 raise
             if exc.code == 429:
                 remaining = (exc.headers or {}).get("X-Rate-Limit-Remaining-Day", "").strip()
