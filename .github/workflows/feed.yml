@@ -9,8 +9,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -19,9 +17,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      valve: ${{ steps.valve.outcome }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,14 +54,31 @@ jobs:
         run: echo "::warning::Dark Carnival refresh failed. Keeping the previous catalog and its original date."
       - name: Validate all five data files before deploying
         run: python build_feed.py --check-files site
-      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
-      - id: deployment
-        uses: actions/deploy-pages@v5
-      # after publishing (STRATZ's part is still fresh): a red run, and GitHub's e-mail about it, when our
-      # Valve server sent nothing fresh - the helper would quietly fall back to STRATZ's numbers
+      # Publish fresh STRATZ data even if Valve is stale, then flag the run below.
       - name: Check the Valve numbers from our server
         if: vars.VALVE_STATS_URL != ''
+        id: valve
+        continue-on-error: true
         run: python build_feed.py --check-valve site/stats.json
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v6
+      - id: deployment
+        uses: actions/deploy-pages@v5
+      - name: Flag stale Valve data after publishing
+        if: needs.build.outputs.valve == 'failure'
+        run: |
+          echo "::error::Valve statistics are stale. See the Valve check in the build job."
+          exit 1
