@@ -20,6 +20,7 @@ import argparse
 import asyncio
 import http.client
 import json
+import math
 import os
 import re
 import subprocess
@@ -53,24 +54,48 @@ class TelegramLoginRequired(RuntimeError):
     """The scheduled collector needs an authorized Telegram account."""
 
 
-def _fmt_int_spaced(val):
-    if val is None:
+def _finite_num(val):
+    if val is None or isinstance(val, bool):
         return None
-    return f"{int(round(float(val))):,}".replace(",", " ")
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) else None
+
+
+def _int_id(val):
+    if type(val) is int:
+        return val
+    if isinstance(val, str):
+        text = val.strip()
+        if text and text.isascii() and text.isdigit():
+            return int(text)
+    return None
+
+
+def _fmt_int_spaced(val):
+    num = _finite_num(val)
+    if num is None:
+        return None
+    return f"{int(round(num)):,}".replace(",", " ")
 
 
 def _fmt_pct(val):
-    if val is None:
+    num = _finite_num(val)
+    if num is None:
         return None
-    return f"{float(val):.1f}%"
+    if num == 0:
+        num = 0.0
+    return f"{num:.1f}%"
 
 
 def _fmt_str_delta(val):
-    if val is None:
+    num = _finite_num(val)
+    if num is None:
         return None
-    v = float(val)
-    sign = "+" if v > 0 else ("−" if v < 0 else "")
-    return f"{sign}{abs(v):.1f}"
+    sign = "+" if num > 0 else ("−" if num < 0 else "")
+    return f"{sign}{abs(num):.1f}"
 
 
 def _clean_text(text):
@@ -101,19 +126,22 @@ def _convert_hero_upgrades(upg_obj, previous=None):
     steps = upg_obj.get("steps") or ()
     order = upg_obj.get("order") or ()
     for st in steps:
-        pts = st.get("pts")
-        count = int(st.get("n") or 0)
+        if not isinstance(st, dict):
+            continue
+        pts = _int_id(st.get("pts"))
+        count_num = _finite_num(st.get("n"))
+        count = max(0, int(count_num)) if count_num is not None else 0
         if pts is None:
             continue
         by_branch = {}
         for pair in order[:count]:
             if not isinstance(pair, (list, tuple)) or len(pair) < 2:
                 continue
-            r_idx, n_idx = int(pair[0]), int(pair[1])
-            if 0 <= r_idx < len(BRANCH_IDS) and 0 <= n_idx < 8:
+            r_idx, n_idx = _int_id(pair[0]), _int_id(pair[1])
+            if r_idx is not None and n_idx is not None and 0 <= r_idx < len(BRANCH_IDS) and 0 <= n_idx < 8:
                 bid = BRANCH_IDS[r_idx]
                 by_branch.setdefault(bid, set()).add(n_idx + 1)
-        budget = str(int(pts))
+        budget = str(pts)
         if by_branch or budget not in out:
             out[budget] = {bid: sorted(nodes) for bid, nodes in by_branch.items()}
     # Ensure budget "6" falls back to power 1..4 if empty while budget "12" starts with power 1..4
@@ -140,7 +168,10 @@ def _convert_relics_catalog(ev_relics, existing_catalog):
         else:
             recipe = r.get("recipe") or prev.get("recipe") or ""
         cost_raw = r.get("cost")
-        cost_str = _fmt_int_spaced(cost_raw) if isinstance(cost_raw, (int, float)) else (cost_raw or prev.get("cost") or "")
+        if type(cost_raw) in (int, float):
+            cost_str = _fmt_int_spaced(cost_raw) or prev.get("cost") or ""
+        else:
+            cost_str = cost_raw if isinstance(cost_raw, str) and cost_raw else (prev.get("cost") or "")
         catalog[key] = {
             "name": r.get("name") or prev.get("name") or _nice_name(key),
             "cost": cost_str,
@@ -159,16 +190,20 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
 
     boot_by_id = {}
     for h in (boot or {}).get("heroes") or ():
-        if isinstance(h, dict) and h.get("id") is not None:
-            boot_by_id[int(h["id"])] = h
+        if isinstance(h, dict):
+            hid = _int_id(h.get("id"))
+            if hid is not None:
+                boot_by_id[hid] = h
     if not boot_by_id:
         raise ValueError("Empty bootstrap hero list")
 
     hg_heroes = ((ev or {}).get("hg") or {}).get("heroes") or {}
     if isinstance(hg_heroes, list):
-        hg_heroes = {str(h["id"]): h for h in hg_heroes if isinstance(h, dict) and "id" in h}
+        hg_heroes = {str(hid): h for h in hg_heroes
+                     if isinstance(h, dict) and (hid := _int_id(h.get("id"))) is not None}
 
-    old_heroes_by_id = {int(h["id"]): h for h in base.get("heroes") or () if isinstance(h, dict) and "id" in h}
+    old_heroes_by_id = {hid: h for h in base.get("heroes") or ()
+                        if isinstance(h, dict) and (hid := _int_id(h.get("id"))) is not None}
     souv_catalog = {k: dict(v) for k, v in (base.get("souvenirs_catalog") or {}).items()}
     relics_catalog = _convert_relics_catalog((ev or {}).get("relics"), base.get("relics_catalog"))
 
@@ -178,12 +213,16 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
     fresh_win_rates = 0
 
     for tblock in (ev or {}).get("tiers") or ():
+        if not isinstance(tblock, dict):
+            continue
         tkey = str(tblock.get("tier") or "N")
         tdesc = tblock.get("title") or tblock.get("desc") or tblock.get("sub") or DEFAULT_TIER_DESC.get(tkey, "")
         tiers_out.append({"key": tkey, "desc": tdesc})
         for row in tblock.get("heroes") or ():
-            hid = int(row["id"])
-            if hid in seen_ids:
+            if not isinstance(row, dict):
+                continue
+            hid = _int_id(row.get("id"))
+            if hid is None or hid in seen_ids:
                 continue
             seen_ids.add(hid)
             bh = boot_by_id.get(hid) or {}
@@ -199,7 +238,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
             role = row.get("note") or old_h.get("role") or ""
 
             wr_raw = g.get("wr")
-            if type(wr_raw) in (int, float) and 0 <= wr_raw <= 100:
+            if type(wr_raw) in (int, float) and math.isfinite(wr_raw) and 0 <= wr_raw <= 100:
                 fresh_win_rates += 1
                 wr_num = round(float(wr_raw), 1)
                 wr_str = _fmt_pct(wr_num)
@@ -207,8 +246,9 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                 wr_num = old_h.get("wr_num")
                 wr_str = old_h.get("wr")
             str_str = _fmt_str_delta(g.get("str")) or old_h.get("str")
-            rank_str = f"#{g['rank']}/{g['of']}" if g.get("rank") and g.get("of") else old_h.get("rank")
-            pick_str = _fmt_pct(g["pick"]) if type(g.get("pick")) in (int, float) else old_h.get("pick")
+            rank_v, of_v = _int_id(g.get("rank")), _int_id(g.get("of"))
+            rank_str = f"#{rank_v}/{of_v}" if rank_v and of_v and rank_v > 0 and of_v > 0 else old_h.get("rank")
+            pick_str = _fmt_pct(g.get("pick")) or old_h.get("pick")
             runs_str = _fmt_int_spaced(g.get("runs")) or old_h.get("runs")
 
             relics = []
@@ -248,12 +288,13 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                 if not isinstance(it, dict) or not it.get("key"):
                     continue
                 ikey = str(it["key"])
+                share_num = _finite_num(it.get("share"))
                 items_clean.append({
                     "name": it.get("name") or _nice_name(ikey),
                     "id": f"item_{ikey}",
                     "slug": ikey,
                     "icon": f"ksg_items/{ikey}.png",
-                    "pick": round(float(it.get("share") or 0)),
+                    "pick": round(share_num) if share_num is not None else 0,
                     "wr": _fmt_pct(it.get("wr")) or "",
                 })
             if not items_clean:
@@ -270,7 +311,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                         if ikey in seen_keys:
                             continue
                         seen_keys.add(ikey)
-                        cost_val = it.get("cost")
+                        cost_num = _finite_num(it.get("cost"))
                         items_clean.append({
                             "name": it.get("name") or _nice_name(ikey),
                             "id": f"item_{ikey}",
@@ -278,7 +319,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                             "icon": f"ksg_items/{ikey}.png",
                             "pick": 0,
                             "wr": "",
-                            "cost": _fmt_int_spaced(cost_val) if isinstance(cost_val, (int, float)) and cost_val > 0 else "",
+                            "cost": _fmt_int_spaced(cost_num) if cost_num is not None and cost_num > 0 else "",
                             "from_build": True,
                         })
                         if len(items_clean) >= 8:
@@ -288,9 +329,11 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
 
             partners_clean = []
             for pt in (g.get("partners") or ())[:3]:
-                if not isinstance(pt, dict) or pt.get("id") is None:
+                if not isinstance(pt, dict):
                     continue
-                pid = int(pt["id"])
+                pid = _int_id(pt.get("id"))
+                if pid is None:
+                    continue
                 pm = manifest.get(pid) or boot_by_id.get(pid) or {}
                 pslug = pm.get("short") or pm.get("key") or ""
                 pname = pm.get("name") or pm.get("en") or pm.get("ru") or f"#{pid}"
@@ -352,7 +395,7 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
     expected = max(len(heroes_out), len(old_heroes_by_id))
     if fresh_win_rates < expected * MIN_WIN_RATE_COVERAGE:
         raise ValueError(f"Incomplete event win rates: {fresh_win_rates}/{expected}")
-    if not dark_carnival.valid_catalog(result):
+    if not dark_carnival.valid_catalog(result, now):
         raise ValueError("Converted @KSGDOTA_bot payload failed format-4 catalog validation")
     return result
 
@@ -415,14 +458,14 @@ def fetch_init_data_from_env():
     return asyncio.run(_request_init_data_telethon(api_id, api_hash, session_str))
 
 
-def save_catalog(catalog, target):
+def save_catalog(catalog, target, now=None):
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as handle:
         tmp = Path(handle.name)
     try:
         tmp.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        if dark_carnival.load(tmp) is None:
+        if dark_carnival.load(tmp, now) is None:
             raise ValueError(f"Refusing to write invalid dark_carnival catalog to {target}")
         tmp.chmod(0o644)
         tmp.replace(target)
@@ -431,12 +474,11 @@ def save_catalog(catalog, target):
 
 
 def due(path, now=None):
-    existing = dark_carnival.load(path) if Path(path).is_file() else None
+    now = time.time() if now is None else now
+    existing = dark_carnival.load_published(path, now) if Path(path).is_file() else None
     if not existing:
         return True
-    now = time.time() if now is None else now
-    stamp = existing.get("fetched_at")
-    return not stamp or not 0 <= now - stamp < DAILY
+    return not 0 <= now - existing["fetched_at"] < DAILY
 
 
 def _detect_browser_channel():
@@ -628,9 +670,9 @@ def sync(target, *, init_data=None, daily=False, force=False, boot_json=None, ev
             if not fallback_feed or (isinstance(exc, urllib.error.HTTPError) and exc.code < 500):
                 raise
             return server_fallback(target)
-    base = dark_carnival.load(target) or dark_carnival.load()
+    base = dark_carnival.load(target, now) or dark_carnival.load()
     catalog = convert_ksg_payload(boot, ev, base_catalog=base, now=now)
-    save_catalog(catalog, target)
+    save_catalog(catalog, target, now=now)
     print(f"wrote {target} ({target.stat().st_size // 1024} KB, {len(catalog['heroes'])} heroes)", file=sys.stderr)
     if publish_feed:
         publish_to_feed_repo(target)

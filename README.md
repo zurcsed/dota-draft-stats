@@ -60,10 +60,10 @@ GitHub Pages публикует статистику каждые шесть ч�
 Исходники окна и распознавания экрана хранятся отдельно. Сборки доступны в [GitHub Releases](https://github.com/zurcsed/dota-draft-stats/releases).
 
 Настройка:
-- секрет репозитория `STRATZ_TOKEN` — токен STRATZ API (stratz.com/api);
-- переменная `VALVE_STATS_URL` — адрес `valve_stats.json` на сервере сбора (пусто — числа STRATZ);
+- секреты репозитория (GitHub Actions): `STRATZ_TOKEN` — токен STRATZ API (stratz.com/api), а также `TG_API_ID`, `TG_API_HASH` и `TG_SESSION` для ежедневного обновления Балагана из Telegram (только в GitHub Actions);
+- переменная `VALVE_STATS_URL` — необязательное переопределение адреса `valve_stats.json` (если пусто, используется адрес сервера сбора по умолчанию);
 - Settings → Pages → Source: «GitHub Actions»; ручной запуск: Actions → «Update hero stats» → «Run workflow»;
-- На Ubuntu запусти `bash server/setup.sh` от root. В `/etc/dota-collector.env` задай `STEAM_API_KEY`, `STRATZ_TOKEN`, `TG_API_ID`, `TG_API_HASH`, `TG_SESSION` и `GH_FEED_TOKEN`. Доступ к файлу ограничь правами `640` для `root:collector`. Сервер вызывает `feed.yml` каждые шесть часов, независимо от расписания GitHub.
+- На Ubuntu запусти `bash server/setup.sh` от root. В `/etc/dota-collector.env` задай `STEAM_API_KEY`, `STRATZ_TOKEN` и `GH_FEED_TOKEN`. Доступ к файлу ограничь правами `640` для `root:collector`. Сервер проверяет запуски `feed.yml` каждые шесть часов и запускает сборку, если недавнего успешного запуска (< 4 ч) не было.
 
 </details>
 

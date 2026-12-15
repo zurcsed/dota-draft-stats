@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       valve: ${{ steps.valve.outcome }}
+      freshness: ${{ steps.freshness.outcome }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,12 +30,16 @@ jobs:
       - name: Build stats.json from STRATZ
         env:
           STRATZ_TOKEN: ${{ secrets.STRATZ_TOKEN }}
-          VALVE_STATS_URL: ${{ vars.VALVE_STATS_URL }}  # our server's valve_stats.json; empty = STRATZ's numbers
+          VALVE_STATS_URL: ${{ vars.VALVE_STATS_URL }}  # optional override for our server's valve_stats.json (default: data.VALVE_URL)
         run: python build_feed.py site/stats.json
       - name: Check Dark Carnival refresh interval
         id: carnival
         run: |
-          python -c 'import carnival_sync as c; print("due=" + str(c.due("site/dark_carnival.json")).lower())' | tee -a "$GITHUB_OUTPUT"
+          python -c 'import os, carnival_sync as c
+          line = "due=" + str(c.due("site/dark_carnival.json")).lower()
+          print(line)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(line + "\n")'
       - name: Install Telethon for Dark Carnival
         if: steps.carnival.outputs.due == 'true'
         id: telethon
@@ -57,12 +62,15 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
-      # Publish fresh STRATZ data even if Valve is stale, then flag the run below.
+      # Publish fresh data even if Valve or another source is stale, then flag the run below.
       - name: Check the Valve numbers from our server
-        if: vars.VALVE_STATS_URL != ''
         id: valve
         continue-on-error: true
         run: python build_feed.py --check-valve site/stats.json
+      - name: Check freshness of all five data files
+        id: freshness
+        continue-on-error: true
+        run: python build_feed.py --check-freshness site
 
   deploy:
     needs: build
@@ -77,8 +85,13 @@ jobs:
       - uses: actions/configure-pages@v6
       - id: deployment
         uses: actions/deploy-pages@v5
-      - name: Flag stale Valve data after publishing
-        if: needs.build.outputs.valve == 'failure'
+      - name: Flag stale Valve or feed data after publishing
+        if: needs.build.outputs.valve == 'failure' || needs.build.outputs.freshness == 'failure'
         run: |
-          echo "::error::Valve statistics are stale. See the Valve check in the build job."
+          if [ "${{ needs.build.outputs.valve }}" = "failure" ]; then
+            echo "::error::Valve statistics are stale. See the Valve check in the build job."
+          fi
+          if [ "${{ needs.build.outputs.freshness }}" = "failure" ]; then
+            echo "::error::One or more feed files are stale or incomplete. See the freshness check in the build job."
+          fi
           exit 1

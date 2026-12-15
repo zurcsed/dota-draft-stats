@@ -6,9 +6,9 @@ assets/dark_carnival.json keeps the guide available offline.
 import json
 import re
 import threading
-import time
 from pathlib import Path
 
+import data
 import names_ru
 import paths
 
@@ -30,12 +30,12 @@ _cached_key = None
 _cached_bundle = None
 
 
-def valid_catalog(raw):
+def valid_catalog(raw, now=None):
     """Validate a format-4 @KSGDOTA_bot catalog before trusting or replacing the saved copy."""
     if not isinstance(raw, dict) or raw.get("format") != FORMAT:
         return False
     stamp = raw.get("fetched_at")
-    if stamp is not None and (type(stamp) not in (int, float) or not 0 < stamp <= 253402300799):
+    if stamp is not None and not data.valid_stamp(stamp, now):
         return False
     hero_rows = raw.get("heroes")
     if not isinstance(hero_rows, list) or len(hero_rows) < 20:
@@ -53,21 +53,21 @@ def valid_catalog(raw):
     return True
 
 
-def _read_one(path):
+def _read_one(path, now=None):
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not valid_catalog(raw):
+    if not valid_catalog(raw, now):
         return None
     raw["fetched_at"] = raw.get("fetched_at") or 0
     return raw
 
 
-def load_published(path):
+def load_published(path, now=None):
     """Reject invalid dates before a remote catalog can replace a working copy."""
-    raw = _read_one(path)
-    return raw if raw and 0 < raw["fetched_at"] <= time.time() else None
+    raw = _read_one(path, now)
+    return raw if raw and data.valid_stamp(raw["fetched_at"], now) else None
 
 
 def _mtime(path):
@@ -77,25 +77,30 @@ def _mtime(path):
         return 0
 
 
-def load(path=None):
+def _empty_bundle():
+    return {
+        "format": FORMAT,
+        "fetched_at": 0,
+        "tiers": [],
+        "heroes": [],
+        "upgrades": {"branches": [], "budgets": [6, 12, 18, 24, 30, 80]},
+    }
+
+
+def load(path=None, now=None):
     """Load one validated file, or the newest valid copy between cache/dark_carnival.json and bundled assets."""
     global _cached_key, _cached_bundle
     if path is not None:
-        return _read_one(path)
+        return _read_one(path, now)
+    if now is not None:
+        candidates = [raw for raw in (_read_one(CACHE_FILE, now), _read_one(CATALOG_FILE, now)) if raw]
+        return max(candidates, key=lambda raw: raw.get("fetched_at", 0), default=None) or _empty_bundle()
     with _cache_lock:
         key = (_mtime(CACHE_FILE), _mtime(CATALOG_FILE))
         if _cached_bundle is not None and key == _cached_key:
             return _cached_bundle
         candidates = [raw for raw in (_read_one(CACHE_FILE), _read_one(CATALOG_FILE)) if raw]
-        best = max(candidates, key=lambda raw: raw.get("fetched_at", 0), default=None)
-        if best is None:
-            best = {
-                "format": FORMAT,
-                "fetched_at": 0,
-                "tiers": [],
-                "heroes": [],
-                "upgrades": {"branches": [], "budgets": [6, 12, 18, 24, 30, 80]},
-            }
+        best = max(candidates, key=lambda raw: raw.get("fetched_at", 0), default=None) or _empty_bundle()
         _cached_key = key
         _cached_bundle = best
         return best

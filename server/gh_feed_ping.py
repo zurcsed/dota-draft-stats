@@ -1,26 +1,123 @@
 """Dispatch the public feed workflow from the collector's six-hour timer."""
+from contextlib import closing
+from datetime import datetime, timezone
 import http.client
+import json
 import os
 import sys
-from contextlib import closing
+import time
 
-DISPATCH = "/repos/zurcsed/dota-draft-stats/actions/workflows/feed.yml/dispatches"
+REPO = "/repos/zurcsed/dota-draft-stats"
+WORKFLOW = "feed.yml"
+DISPATCH = f"{REPO}/actions/workflows/{WORKFLOW}/dispatches"
+RUNS = f"{REPO}/actions/workflows/{WORKFLOW}/runs?per_page=5"
+SKIP_WINDOW = 4 * 3600
+MAX_CLOCK_SKEW = 300
+ACTIVE_STATUSES = frozenset({"queued", "in_progress", "waiting", "pending", "requested"})
+POST_DEPLOY_FLAG_STEP = "Flag stale Valve or feed data after publishing"
 
 
-def main():
+def _headers(token):
+    return {
+        "User-Agent": "dota-draft-helper",
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2026-03-10",
+    }
+
+
+def _parse_iso(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
+def _api_json(connection, path, headers):
+    connection.request("GET", path, headers=headers)
+    with connection.getresponse() as response:
+        body = response.read()
+        if response.status != 200:
+            raise ValueError(f"HTTP {response.status}")
+    return json.loads(body.decode("utf-8"))
+
+
+def _post_deploy_flag_only(connection, run_id, headers):
+    if type(run_id) is not int or run_id <= 0:
+        return False
+    payload = _api_json(connection, f"{REPO}/actions/runs/{run_id}/jobs?per_page=10", headers)
+    jobs = payload.get("jobs") if isinstance(payload, dict) else None
+    if not isinstance(jobs, list):
+        return False
+    build_ok = False
+    flag_failed = False
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        if job.get("name") == "build" and job.get("conclusion") == "success":
+            build_ok = True
+        elif job.get("name") == "deploy":
+            steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+            flag_failed = any(
+                isinstance(step, dict) and step.get("name") == POST_DEPLOY_FLAG_STEP
+                and step.get("conclusion") == "failure"
+                for step in steps
+            )
+    return build_ok and flag_failed
+
+
+def _recent_run_reason(headers, now):
+    """Return why dispatch should be skipped, or None to proceed (fail-open on API errors)."""
+    try:
+        with closing(http.client.HTTPSConnection("api.github.com", timeout=20)) as connection:
+            payload = _api_json(connection, RUNS, headers)
+            runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+            if not isinstance(runs, list):
+                return None
+            for run in runs:
+                if not isinstance(run, dict):
+                    continue
+                status = run.get("status")
+                if status in ACTIVE_STATUSES:
+                    return f"active run ({status})"
+                if status != "completed":
+                    continue
+                stamp = _parse_iso(run.get("created_at"))
+                if stamp is None or not -MAX_CLOCK_SKEW <= now - stamp < SKIP_WINDOW:
+                    continue
+                conclusion = run.get("conclusion")
+                if conclusion == "success":
+                    return "recent successful run (<4h)"
+                if conclusion == "failure" and _post_deploy_flag_only(connection, run.get("id"), headers):
+                    return "recent published run with post-deploy warning (<4h)"
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        # Error details and response bodies can contain request headers.
+        print(f"Recent run check unavailable ({type(exc).__name__}), proceeding with dispatch", file=sys.stderr)
+    return None
+
+
+def main(now=None):
     token = os.environ.get("GH_FEED_TOKEN", "").strip()
     if not token:
         print("GH_FEED_TOKEN is missing", file=sys.stderr)
         return 1
+    now = time.time() if now is None else now
+    headers = _headers(token)
+    skip = _recent_run_reason(headers, now)
+    if skip:
+        print(f"Feed dispatch skipped ({skip})")
+        return 0
     try:
         # A single HTTPS request. Never forward the authorization header on a redirect.
         with closing(http.client.HTTPSConnection("api.github.com", timeout=20)) as connection:
             connection.request("POST", DISPATCH, body=b'{"ref":"main"}', headers={
-                "User-Agent": "dota-draft-helper",
-                "Accept": "application/vnd.github+json",
+                **headers,
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {token}",
-                "X-GitHub-Api-Version": "2026-03-10",
             })
             with connection.getresponse() as response:
                 status = response.status

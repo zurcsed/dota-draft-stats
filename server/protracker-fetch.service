@@ -10,4 +10,4 @@ EnvironmentFile=-/etc/dota-collector.env
 UnsetEnvironment=STEAM_API_KEY TG_API_ID TG_API_HASH TG_SESSION KSG_INIT_DATA GH_FEED_TOKEN
 ExecStart=/usr/bin/python3 -u hybrid_builds.py --builds /opt/dota-collector/public/builds.json --out /opt/dota-collector/public/protracker.json
 MemoryMax=200M
-TimeoutStartSec=45min
+TimeoutStartSec=90min

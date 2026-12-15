@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from itertools import combinations, product
 from pathlib import Path
 
+import data
 import paths
 FILENAME = "draft_prediction.json"
 BACKUP_URL = "https://drafthelper.ru/" + FILENAME
@@ -108,7 +109,7 @@ def _counts(rows, pair=False):
     return result
 
 
-def parse(raw, *, weekly=False):
+def parse(raw, *, weekly=False, now=None):
     """Read a model. Published files must describe a complete seven-day All Pick window."""
     try:
         if raw["format"] != FORMAT:
@@ -125,6 +126,7 @@ def parse(raw, *, weekly=False):
         if period is not None:
             start, end = period
             if (type(start) is not int or type(end) is not int or start < 0 or end - start != WEEK
+                    or not data.valid_stamp(end, now)
                     or type(games) is not int or games <= 0 or sum(n for n, _ in base.values()) != games * 10
                     or end_date != datetime.fromtimestamp(end - 1, timezone.utc).date().isoformat()):
                 return None
@@ -138,16 +140,16 @@ def parse(raw, *, weekly=False):
         return None
 
 
-def _load(path, *, weekly=False):
+def _load(path, *, weekly=False, now=None):
     try:
-        return parse(json.loads(Path(path).read_text(encoding="utf-8")), weekly=weekly)
+        return parse(json.loads(Path(path).read_text(encoding="utf-8")), weekly=weekly, now=now)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def load_weekly(path):
+def load_weekly(path, now=None):
     """Validate the specific file supplied by the downloader; never use a fallback here."""
-    return _load(path, weekly=True)
+    return _load(path, weekly=True, now=now)
 
 
 def load(path=None):

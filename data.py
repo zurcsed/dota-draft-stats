@@ -7,6 +7,7 @@ On top of STRATZ's numbers our own Valve statistics (valve_export.py) replace th
 when a fresh valve_stats.json exists; positions and lane partners stay with STRATZ."""
 import http.client
 import json
+import math
 import os
 import re
 import sys
@@ -157,21 +158,25 @@ def valve_file_changed(since):
         return False
 
 
-def _usable_valve(stats):
+def _usable_valve(stats, now=None):
     """The statistics if they are big, complete and fresh enough, else None."""
     try:
-        if (stats["matches"] < VALVE_MIN_MATCHES or len(stats["base"]) < 100 or not stats["matchups"]
-                or time.time() - stats["to"] > VALVE_MAX_AGE):
+        now = time.time() if now is None else now
+        if (not isinstance(stats, dict) or type(stats.get("matches")) is not int
+                or stats["matches"] < VALVE_MIN_MATCHES or not isinstance(stats.get("base"), dict)
+                or len(stats["base"]) < 100 or not isinstance(stats.get("matchups"), dict)
+                or not stats["matchups"] or not valid_stamp(stats.get("to"), now)
+                or now - stats["to"] > VALVE_MAX_AGE):
             return None
     except (KeyError, TypeError):
         return None
     return stats
 
 
-def load_valve(path=None):
+def load_valve(path=None, now=None):
     """Our own Valve statistics (valve_export.py), or None if missing, too small or too old."""
     try:
-        return _usable_valve(json.loads(Path(path or VALVE_FILE).read_text(encoding="utf-8")))
+        return _usable_valve(json.loads(Path(path or VALVE_FILE).read_text(encoding="utf-8")), now)
     except (OSError, ValueError):
         return None
 
@@ -217,8 +222,12 @@ def apply_valve(raw, valve):
     raw["valve"] = {k: valve[k] for k in ("matches", "from", "to", "days", "built_at")}
 
 
-def valid_stamp(stamp):
-    return type(stamp) in (int, float) and 0 < stamp <= 253402300799
+MAX_CLOCK_SKEW = 300
+
+
+def valid_stamp(stamp, now=None):
+    now = time.time() if now is None else now
+    return type(stamp) in (int, float) and math.isfinite(stamp) and 0 < stamp <= now + MAX_CLOCK_SKEW
 
 
 def load_cache():
@@ -320,12 +329,12 @@ def download_newer(url, path, file_format, have_at=0, check=None, strict=False, 
     return saved
 
 
-def save_newer(raw, path, have_at, check, strict=False, *, public=False):
+def save_newer(raw, path, have_at, check, strict=False, *, public=False, now=None):
     """Validate and atomically publish a download or a locally built replacement."""
     if public and check is None:
         raise ValueError("public files require a validator")
     stamp = raw.get("fetched_at")
-    if not valid_stamp(stamp):
+    if not valid_stamp(stamp, now):
         raise ValueError("invalid publication date")
     if stamp <= have_at and not (strict and check):
         return False

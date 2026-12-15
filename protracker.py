@@ -33,6 +33,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import data
 import paths
 
 API = "https://dota2protracker.com/api"
@@ -213,66 +214,77 @@ def due(saved, now=None):
             or bool(saved.get("refused") or saved.get("pending") or saved.get("incomplete")))
 
 
-def load(path=None, *, checkpoint=False):
+def load(path=None, *, checkpoint=False, now=None):
     """Load one validated file, or the newest valid copy from cache and bundle."""
     if path is None:
-        return max(filter(None, (load(FILE), load(BUNDLED_FILE))),
+        return max(filter(None, (load(FILE, now=now), load(BUNDLED_FILE, now=now))),
                    key=lambda raw: raw["fetched_at"], default=None)
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return parse(raw, checkpoint=checkpoint)
+    return parse(raw, checkpoint=checkpoint, now=now)
 
 
-def parse(raw, *, checkpoint=False):
+def parse(raw, *, checkpoint=False, now=None):
     """Validate a downloaded or saved build without modifying the input."""
     try:
         if raw.get("format") != FORMAT:
             return None
         heroes = {int(h): {int(p): b for p, b in positions.items()} for h, positions in raw["heroes"].items()}
         normalized = dict(raw, heroes=heroes)
-        return normalized if checkpoint or valid_builds(normalized) else None
+        return normalized if checkpoint or valid_builds(normalized, now) else None
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return None
 
 
-def valid_builds(raw):
-    stamp = raw["fetched_at"]
-    if type(stamp) not in (int, float) or not 0 < stamp <= 253402300799:
+def valid_builds(raw, now=None):
+    if not isinstance(raw, dict) or not data.valid_stamp(raw.get("fetched_at"), now):
+        return False
+    heroes = raw.get("heroes")
+    if not isinstance(heroes, dict):
         return False
     entries = []
-    for hero, positions in raw["heroes"].items():
-        if hero <= 0 or any(role not in range(1, 6) for role in positions):
+    for hero, positions in heroes.items():
+        if (type(hero) is not int or hero <= 0 or not isinstance(positions, dict)
+                or any(type(role) is not int or role not in range(1, 6) for role in positions)):
             return False
         entries.extend(positions.values())
-    return bool(entries) and all(_valid_position(entry) for entry in entries) and any(
+    return bool(entries) and all(_valid_position(entry, now) for entry in entries) and any(
         entry["start"] or entry["skills"] or entry["talents"] for entry in entries)
 
 
-def _valid_position(entry):
+def _valid_position(entry, now=None):
     if not isinstance(entry, dict) or type(entry.get("games")) is not int or entry["games"] < 0:
         return False
+    if entry.get("win_rate") is not None and not _rate(entry["win_rate"]):
+        return False
     stamp = entry.get("fetched_at", 0)
-    if type(stamp) not in (int, float) or not 0 <= stamp <= 253402300799:
+    if type(stamp) not in (int, float) or (stamp != 0 and not data.valid_stamp(stamp, now)):
         return False
     if not all(isinstance(entry.get(key), list) for key in ("start", "skills", "talents")):
         return False
     for row in entry["start"]:
-        if not (isinstance(row["items"], list) and all(type(i) is int for i in row["items"])
-                and type(row["games"]) is int and (row.get("win_rate") is None or _rate(row["win_rate"]))):
+        if not (isinstance(row, dict) and isinstance(row.get("items"), list)
+                and all(type(i) is int for i in row["items"])
+                and type(row.get("games")) is int and row["games"] >= 0
+                and (row.get("win_rate") is None or _rate(row["win_rate"]))):
             return False
     for row in entry["skills"]:
-        if not (isinstance(row["order"], list) and all(type(i) is int for i in row["order"])
-                and type(row["games"]) is int and _rate(row["win_rate"]) and _rate(row["share"])):
+        if not (isinstance(row, dict) and isinstance(row.get("order"), list)
+                and all(type(i) is int for i in row["order"])
+                and type(row.get("games")) is int and row["games"] >= 0
+                and _rate(row.get("win_rate")) and _rate(row.get("share"))):
             return False
     for tier in entry["talents"]:
-        if type(tier["level"]) is not int or not isinstance(tier["options"], list):
+        if not isinstance(tier, dict) or type(tier.get("level")) is not int or not isinstance(tier.get("options"), list):
             return False
         for option in tier["options"]:
-            if not (type(option["ability"]) is int and isinstance(option["name"], str)
-                    and (option["share"] is None or _rate(option["share"]))
-                    and (option["win_rate"] is None or _rate(option["win_rate"]))):
+            if not (isinstance(option, dict) and type(option.get("ability")) is int
+                    and isinstance(option.get("name"), str)
+                    and ("games" not in option or (type(option["games"]) is int and option["games"] >= 0))
+                    and "share" in option and (option["share"] is None or _rate(option["share"]))
+                    and "win_rate" in option and (option["win_rate"] is None or _rate(option["win_rate"]))):
                 return False
     return True
 

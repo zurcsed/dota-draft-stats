@@ -230,7 +230,7 @@ def save(builds, path=BUILDS_FILE):
     path.write_text(json.dumps(builds), encoding="utf-8")
 
 
-def load(path=None):
+def load(path=None, now=None):
     """Load one validated file, or the newest valid copy from cache and bundle."""
     def ints(value):
         if isinstance(value, dict):
@@ -238,20 +238,19 @@ def load(path=None):
         return value
 
     if path is None:
-        return max(filter(None, (load(BUILDS_FILE), load(BUNDLED_FILE))),
+        return max(filter(None, (load(BUILDS_FILE, now), load(BUNDLED_FILE, now))),
                    key=lambda raw: raw["fetched_at"], default=None)
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        if raw.get("format") != FORMAT or not valid_builds(raw):
+        if raw.get("format") != FORMAT or not valid_builds(raw, now):
             return None
         return ints(raw)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return None
 
 
-def valid_builds(raw):
-    stamp = raw.get("fetched_at")
-    if type(stamp) not in (int, float) or not 0 < stamp <= 253402300799:
+def valid_builds(raw, now=None):
+    if not isinstance(raw, dict) or not data.valid_stamp(raw.get("fetched_at"), now):
         return False
     for key in ("items", "abilities", "talents", "heroes"):
         if not isinstance(raw.get(key), dict):

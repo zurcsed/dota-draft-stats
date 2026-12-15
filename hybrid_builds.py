@@ -5,6 +5,7 @@ Only anonymized observations are cached. A failed or incomplete run leaves the p
 import argparse
 import http.client
 import json
+import math
 import sqlite3
 import time
 import urllib.error
@@ -22,7 +23,10 @@ import stratz
 
 DAY = 86400
 WINDOW = 7 * DAY
+NEGATIVE_RECHECK = 6 * 3600
 BATCH = 20
+OPENDOTA_HERO_BATCH = 12
+RUN_DEADLINE = 35 * 60
 DAILY_LIMIT = 480  # includes all retries and restarts on the same UTC day
 TARGET_GAMES = 15
 DB_FILE = paths.CACHE / "hybrid_builds.sqlite"
@@ -32,9 +36,22 @@ EXPLORER = "https://api.opendota.com/api/explorer"
 EXPLORER_PAUSE = 10.1  # Explorer costs 10 of the 60 free units per minute (odota/core, svc/web.ts).
 EXCLUDED_ITEMS = {42, 43, 45, 46, 84, 218, 241, 286}  # wards, courier, free teleport, shared tango
 ATTRIBUTES = {730, 5002, 5690}
+STARTING_GOLD = 600
+LATER_WINDOW = 60
+INVOKER_ORBS = {5370, 5371, 5372}
+SUB_ABILITIES = {
+    5489: 5485,  # wisp_tether_break -> wisp_tether
+    1502: 1498,  # kez_falcon_rush -> kez_echo_slash
+    1503: 1499,  # kez_talon_toss -> kez_grappling_claw
+    1504: 1500,  # kez_shodo_sai -> kez_kazurai_katana
+    1506: 1501,  # kez_ravens_veil -> kez_raptor_dance
+    5510: 5509,  # troll_warlord_whirling_axes_melee -> troll_warlord_whirling_axes_ranged
+}
+BEASTMASTER_RAZORBACK = 7230
+BEASTMASTER_RAPTOR = 7231
 SLOTS = [f"item{i}" for i in range(6)] + [f"backPack{i}" for i in range(3)]
 # itemPurchases contains the same purchase events without the one-replay-per-query restriction.
-MATCH_FIELDS = ("id rank didRadiantWin gameVersionId startDateTime durationSeconds players { "
+MATCH_FIELDS = ("id rank lobbyType gameMode didRadiantWin gameVersionId startDateTime durationSeconds players { "
                 "heroId position variant isVictory abilities { abilityId level time isTalent } "
                 "stats { itemPurchases { itemId time } inventoryReport { "
                 + " ".join(slot + " { itemId }" for slot in SLOTS) + " } } }")
@@ -57,20 +74,83 @@ def talent_trees(catalog, layout=LAYOUT):
     return trees
 
 
+def _valid_order(order, tree):
+    if len(order) != 10 or not all(order):
+        return False
+    counts, tiers = Counter(), Counter()
+    for aid in order:
+        counts[aid] += 1
+        if aid in tree:
+            tier = tree.index(aid) // 2
+            tiers[tier] += 1
+            if counts[aid] > 1 or tiers[tier] > 1:
+                return False
+        else:
+            limit = 7 if aid in INVOKER_ORBS else 4
+            if counts[aid] > limit:
+                return False
+    return True
+
+
 def ability_picks(events, tree, abilities):
-    """Retain the first ten points and only the first choice on each talent tier."""
-    points, choices = [], {}
-    for event in sorted(events or [], key=lambda e: (e or {}).get("time") or 0):
-        aid = (event or {}).get("abilityId")
+    """Retain the first ten legal points and only the first choice on each talent tier."""
+    valid = [e for e in (events or [])
+             if isinstance(e, dict) and type(e.get("time")) in (int, float) and math.isfinite(e["time"])]
+    valid.sort(key=lambda e: (e["time"], e["level"] if type(e.get("level")) is int else -1))
+    points, choices, seen, norm_seen, corrupt = [], {}, {}, set(), False
+    for event in valid:
+        ev_time = event["time"]
+        level = event.get("level")
+        if type(level) is int and level < 0:
+            continue
+        raw_aid = event.get("abilityId")
+        if type(raw_aid) is not int:
+            points.append(None)
+            continue
+        aid = SUB_ABILITIES[raw_aid] if raw_aid in SUB_ABILITIES and SUB_ABILITIES[raw_aid] in abilities else raw_aid
         if aid in tree:
             choices.setdefault(tree.index(aid) // 2, aid)
-        elif (aid in ATTRIBUTES or aid not in abilities or event.get("isTalent")
-              or abilities[aid][2]):
+            tkey = (aid, "talent")
+            if tkey in seen:
+                if seen[tkey] != ev_time and len(points) < 10:
+                    corrupt = True
+                continue
+            seen[tkey] = ev_time
+            points.append(aid)
+            continue
+        if aid in ATTRIBUTES or aid not in abilities or event.get("isTalent") or abilities[aid][2]:
             # Unknown picks and stat bonuses have no skill icon. Never shift point 11 to level 10.
-            aid = None
+            points.append(None)
+            continue
+        if type(level) is int and level >= 4 and aid not in INVOKER_ORBS:
+            # Free bonus level (e.g. Winter Wyvern's Eldwurm's Edda), not a spent skill point.
+            continue
+        if type(level) is int:
+            key = (raw_aid, level)
+            if key in seen:
+                if seen[key] == ev_time:
+                    continue
+                if raw_aid == BEASTMASTER_RAZORBACK and BEASTMASTER_RAPTOR in abilities:
+                    # STRATZ emits ID 7230 for both Razorback (7230) and Raptor (7231), so we
+                    # cannot distinguish which summon came first; remap the second pick at the same level.
+                    alt = (BEASTMASTER_RAPTOR, level)
+                    if alt in seen:
+                        if seen[alt] != ev_time and len(points) < 10:
+                            corrupt = True
+                        continue
+                    aid, key = BEASTMASTER_RAPTOR, alt
+                else:
+                    if len(points) < 10:
+                        corrupt = True
+                    continue
+            seen[key] = ev_time
+            norm_key = (aid, level, ev_time)
+            if norm_key in norm_seen:
+                continue
+            norm_seen.add(norm_key)
         points.append(aid)
     order = points[:10]
-    return (order if len(order) == 10 and all(order) else []), list(choices.values())
+    return (order if not corrupt and _valid_order(order, tree) else []), list(choices.values())
 
 
 def starting_items(player, items):
@@ -79,16 +159,19 @@ def starting_items(player, items):
     purchases = stats.get("itemPurchases") or (player.get("playbackData") or {}).get("purchaseEvents") or []
     bought, later = Counter(), set()
     for event in purchases:
-        if not event or type(event.get("time")) not in (int, float) or event.get("itemId") not in items:
+        if not isinstance(event, dict) or event.get("itemId") not in items:
             continue
-        if event["time"] <= 0:
+        ev_time = event.get("time")
+        if type(ev_time) not in (int, float) or not math.isfinite(ev_time):
+            continue
+        if ev_time <= 0:
             bought[event["itemId"]] += 1
-        else:
+        elif ev_time <= LATER_WINDOW:
             later.add(event["itemId"])
     reports = stats.get("inventoryReport") or []
-    if not bought or not reports or not reports[0]:
+    if not bought or not reports or not isinstance(reports[0], dict):
         return []  # cannot distinguish sold/refunded items without the opening snapshot
-    result, required = [], Counter()
+    result, required, total_cost = [], Counter(), 0
     for slot in SLOTS:
         item = (reports[0].get(slot) or {}).get("itemId")
         if item is None or item in EXCLUDED_ITEMS:
@@ -98,14 +181,25 @@ def starting_items(player, items):
         name, _, cost, parts, *_ = items[item]
         if not cost or name.startswith("item_recipe_"):
             continue
+        total_cost += cost
+        if total_cost > STARTING_GOLD:
+            return []
         if item in bought:
             required[item] += 1
-        elif parts and all(part in bought for part in parts):
-            required.update(parts)
+        elif parts and item not in later and all(part in items and part in bought for part in parts):
+            part_counts = Counter(parts)
+            parts_cost = sum(items[part][2] * count for part, count in part_counts.items())
+            if cost > parts_cost:
+                recipe_name = "item_recipe_" + name.removeprefix("item_")
+                recipe_id = next((iid for iid, info in items.items() if info[0] == recipe_name), None)
+                if recipe_id is None or recipe_id not in bought:
+                    return []
+                required[recipe_id] += 1
+            required.update(part_counts)
         else:
             return []  # e.g. inventory sampled after a later purchase
         result.append(item)
-    # Repeated pregame events can be incomplete. Reject ambiguous extras when a later buy is known.
+    # Repeated pregame events can be incomplete. Reject ambiguous extras when an early buy is known.
     if any(required[item] > bought[item] for item in required.keys() & later):
         return []
     return sorted(result)
@@ -131,10 +225,12 @@ def _rate(wins, games):
     return round(wins / games, 6) if games else None
 
 
-def summarize(rows, tree, abilities, now):
+def summarize(rows, tree, abilities, now, items=None, min_games=1):
     """Use a single dominant facet for all three tables, including their denominators."""
+    if not rows:
+        return None
     variants = Counter(row[0] for row in rows)
-    variant = variants.most_common(1)[0][0]
+    variant = min(variants, key=lambda v: (-variants[v], v))
     rows = [row for row in rows if row[0] == variant]
     orders, starts, picks = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
     for _, win, order, start, talents, _, _ in rows:
@@ -145,28 +241,41 @@ def summarize(rows, tree, abilities, now):
         for aid in talents:
             picks[aid][win] += 1
 
-    def top(table, count):
-        return sorted(table.items(), key=lambda pair: (-pair[1].total(), pair[0]))[:count]
+    def cost_of(seq):
+        if not items:
+            return 0
+        return sum((items.get(i) or (None, None, 0))[2] or 0 for i in seq)
+
+    def top(table, count, *, by_cost=False):
+        return sorted(
+            table.items(),
+            key=lambda pair: (-pair[1].total(), -pair[1][1], -(cost_of(pair[0]) if by_cost else 0), pair[0]),
+        )[:count]
 
     skill_games = sum(stats.total() for stats in orders.values())
     start_games = sum(stats.total() for stats in starts.values())
-    skills = [{"order": list(order), "games": stats.total(), "wins": stats[1],
-               "win_rate": _rate(stats[1], stats.total()), "share": _rate(stats.total(), skill_games)}
-              for order, stats in top(orders, protracker.TOP_ORDERS)]
-    start = [{"items": list(items), "games": stats.total(), "win_rate": _rate(stats[1], stats.total())}
-             for items, stats in top(starts, protracker.TOP_STARTS)]
+    skills = ([{"order": list(order), "games": stats.total(), "wins": stats[1],
+                "win_rate": _rate(stats[1], stats.total()), "share": _rate(stats.total(), skill_games)}
+               for order, stats in top(orders, protracker.TOP_ORDERS)]
+              if skill_games >= min_games else [])
+    start = ([{"items": list(seq), "games": stats.total(), "win_rate": _rate(stats[1], stats.total())}
+              for seq, stats in top(starts, protracker.TOP_STARTS, by_cost=True)]
+             if start_games >= min_games else [])
     talents = []
-    for index, level in enumerate((10, 15, 20, 25)):
-        pair = tree[2 * index:2 * index + 2]
-        count = sum(picks[aid].total() for aid in pair)
-        options = [{"ability": aid, "name": abilities[aid][1], "games": picks[aid].total(),
-                    "win_rate": _rate(picks[aid][1], picks[aid].total()),
-                    "share": _rate(picks[aid].total(), count) or 0} for aid in pair]
-        talents.append({"level": level, "options": options})
+    if len(rows) >= min_games and any(picks[aid] for aid in tree):
+        for index, level in enumerate((10, 15, 20, 25)):
+            pair = tree[2 * index:2 * index + 2]
+            count = sum(picks[aid].total() for aid in pair)
+            options = [{"ability": aid, "name": abilities[aid][1], "games": picks[aid].total(),
+                        "win_rate": _rate(picks[aid][1], picks[aid].total()),
+                        "share": _rate(picks[aid].total(), count) or 0} for aid in pair]
+            talents.append({"level": level, "options": options})
+    patch = max((r[5] for r in rows if type(r[5]) is int), default=None)
+    latest = max((r[6] for r in rows if type(r[6]) in (int, float) and math.isfinite(r[6])), default=None)
     return {"games": len(rows), "win_rate": _rate(sum(r[1] for r in rows), len(rows)),
             "skill_games": skill_games, "start_games": start_games,
             "variant": variant, "skills": skills, "start": start, "talents": talents, "items": [],
-            "days": WINDOW // DAY, "patch": rows[0][5], "latest_match_at": rows[0][6],
+            "days": WINDOW // DAY, "patch": patch, "latest_match_at": latest,
             "fetched_at": now, "v": protracker.ITEM_VERSION}
 
 
@@ -182,12 +291,16 @@ def init_db(db, now):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS requests(day INTEGER PRIMARY KEY, used INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS games(
-            id INTEGER PRIMARY KEY, started INTEGER, checked INTEGER NOT NULL, source TEXT NOT NULL);
+            id INTEGER PRIMARY KEY, started INTEGER, checked INTEGER NOT NULL, source TEXT NOT NULL,
+            final INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS samples(
             game INTEGER, hero INTEGER, pos INTEGER, variant INTEGER, win INTEGER,
             skills TEXT, items TEXT, talents TEXT, patch INTEGER, PRIMARY KEY(game, hero));
         CREATE INDEX IF NOT EXISTS role ON samples(hero, pos);
     """)
+    cols = {row[1] for row in db.execute("PRAGMA table_info(games)")}
+    if "final" not in cols:
+        db.execute("ALTER TABLE games ADD COLUMN final INTEGER NOT NULL DEFAULT 0")
     with db:
         db.execute("DELETE FROM games WHERE coalesce(started, checked) < ?", (now - WINDOW,))
         db.execute("DELETE FROM samples WHERE game NOT IN (SELECT id FROM games)")
@@ -235,6 +348,19 @@ def batches(values, size):
         yield batch
 
 
+def _parse_int(value):
+    if type(value) is int:
+        return value
+    if type(value) is float and math.isfinite(value) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        digits = text[1:] if text.startswith("-") else text
+        if digits and digits.isascii() and digits.isdigit():
+            return int(text)
+    return None
+
+
 def guide_ids(client, jobs, now):
     matches = {}
     for batch in batches(jobs, 10):
@@ -244,34 +370,58 @@ def guide_ids(client, jobs, now):
         for groups in answers.values():
             for group in groups or []:
                 for row in (group or {}).get("guides") or []:
-                    if not row:
+                    if not isinstance(row, dict):
                         continue
-                    meta, mid = row.get("match") or {}, row.get("matchId")
-                    if (type(mid) is int and 73 <= (meta.get("rank") or 0) <= 80
-                            and now - WINDOW <= (meta.get("startDateTime") or 0) <= now):
-                        matches[mid] = meta["rank"]
+                    meta = row.get("match") if isinstance(row.get("match"), dict) else {}
+                    mid, rank, started = row.get("matchId"), meta.get("rank"), meta.get("startDateTime")
+                    if (type(mid) is int and mid > 0 and type(rank) is int and 73 <= rank <= 80
+                            and type(started) in (int, float) and math.isfinite(started)
+                            and now - WINDOW <= started <= now):
+                        matches[mid] = rank
     return sorted(matches, key=lambda mid: (matches[mid], mid), reverse=True)
 
 
 def valve_ids(path, now):
     if not path.is_file():
         return []
-    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
-        rows = db.execute("SELECT match_id FROM matches WHERE mmr>=7000 AND seen_at BETWEEN ? AND ? "
-                          "AND (started_at IS NULL OR started_at>=?) ORDER BY mmr DESC, seen_at DESC",
-                          (now - WINDOW, now - 90 * 60, now - WINDOW))
-        return [mid for (mid,) in rows]
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+            rows = db.execute(
+                "SELECT match_id FROM matches WHERE mmr BETWEEN 7000 AND 8499 AND seen_at BETWEEN ? AND ? "
+                "AND (started_at IS NULL OR started_at>=?) "
+                "ORDER BY mmr DESC, seen_at DESC",
+                (now - WINDOW, now - 90 * 60, now - WINDOW),
+            )
+            return [mid for (mid,) in rows]
+    except sqlite3.Error:
+        return []
 
 
-def priority_candidates(guides, live, seen, remaining):
-    """Reserve half the requests for thin roles and share the rest between priority sources."""
+def _valve_stale_ids(path, now):
+    if not path.is_file():
+        return set()
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+            rows = db.execute(
+                "SELECT match_id FROM matches WHERE mmr BETWEEN 7000 AND 8499 AND seen_at BETWEEN ? AND ? "
+                "AND (started_at IS NULL OR started_at>=?) AND coalesce(started_at, seen_at)<=?",
+                (now - WINDOW, now - 90 * 60, now - WINDOW, now - NEGATIVE_RECHECK),
+            )
+            return {mid for (mid,) in rows}
+    except sqlite3.Error:
+        return set()
+
+
+def priority_candidates(live, seen, remaining, guides=()):
+    """Reserve half the requests for thin roles and prioritize unbiased Valve games."""
     limit = max(0, remaining // 2) * BATCH
-    guides = list(dict.fromkeys(mid for mid in guides if mid not in seen))
-    known = seen.union(guides)
-    live = list(dict.fromkeys(mid for mid in live if mid not in known))
-    guide_count = min(len(guides), limit - min(len(live), limit // 2))
-    return ([(mid, "guide") for mid in guides[:guide_count]]
-            + [(mid, "valve") for mid in live[:limit - guide_count]])
+    live = list(dict.fromkeys(mid for mid in live if mid not in seen))
+    selected = [(mid, "valve") for mid in live[:limit]]
+    if len(selected) < limit and guides:
+        known = seen.union(mid for mid, _ in selected)
+        extra = list(dict.fromkeys(mid for mid in guides if mid not in known))
+        selected.extend((mid, "guide") for mid in extra[:limit - len(selected)])
+    return selected
 
 
 def opendota_ids(hero, now, limit=800):
@@ -299,10 +449,16 @@ def opendota_ids(hero, now, limit=800):
             groups = [[] for _ in days]
             recent = []
             for row in rows:
-                started, rank = int(row["start_time"]), int(row["avg_rank_tier"])
+                if not isinstance(row, dict):
+                    continue
+                started = _parse_int(row.get("start_time"))
+                rank = _parse_int(row.get("avg_rank_tier"))
+                mid = _parse_int(row.get("match_id"))
+                if started is None or rank is None or mid is None or mid <= 0:
+                    continue
                 if start <= started <= end and rank >= 70:
                     group = recent if started > now - 12 * 3600 else groups[(started - start) // DAY]
-                    group.append((rank, started, int(row["match_id"])))
+                    group.append((rank, started, mid))
             daily = [sorted(group, reverse=True) for group in reversed(groups)]
             ordered = [row for batch in zip_longest(*daily) for row in batch if row]
             ordered.extend(sorted(recent, reverse=True))
@@ -332,25 +488,54 @@ def opendota_ids(hero, now, limit=800):
             delay = EXPLORER_PAUSE
 
 
-def cache_game(db, mid, match, source, catalog, trees, now):
-    started = (match or {}).get("startDateTime") or 0
-    if (match and match.get("id") == mid and now - WINDOW <= started <= now
-            and type(match.get("didRadiantWin")) is bool and (match.get("durationSeconds") or 0) >= 900
-            and (source != "guide" or 73 <= (match.get("rank") or 0) <= 80)):
+def _rank_ok(source, rank):
+    if source == "guide":
+        return type(rank) is int and 73 <= rank <= 80
+    if source == "valve":
+        return rank is None or (type(rank) is int and 70 <= rank <= 80)
+    return type(rank) is int and 70 <= rank <= 80
+
+
+def cache_game(db, mid, match, source, catalog, trees, now, *, stale=False):
+    match = match if isinstance(match, dict) else None
+    started = match.get("startDateTime") if match else None
+    duration = match.get("durationSeconds") if match else None
+    patch = match.get("gameVersionId") if match else None
+    if (match and match.get("id") == mid
+            and type(started) in (int, float) and math.isfinite(started)
+            and now - WINDOW <= started <= now
+            and type(match.get("didRadiantWin")) is bool
+            and type(duration) in (int, float) and math.isfinite(duration) and duration >= 900
+            and match.get("lobbyType") == "RANKED"
+            and match.get("gameMode") == "ALL_PICK_RANKED"
+            and _rank_ok(source, match.get("rank"))):
         samples = list(observations(match, catalog, trees))
     else:
         samples = []
     if not samples:
-        db.execute("INSERT OR REPLACE INTO games VALUES (?,NULL,?,?)", (mid, now, source))
+        prev = db.execute("SELECT checked, final FROM games WHERE id=? AND started IS NULL", (mid,)).fetchone()
+        permanent = bool(stale or (prev and (prev[1] or now - prev[0] >= NEGATIVE_RECHECK)))
+        if not permanent and match and match.get("id") == mid:
+            if ((type(started) in (int, float) and math.isfinite(started) and started <= now - NEGATIVE_RECHECK)
+                    or (match.get("lobbyType") is not None and match.get("lobbyType") != "RANKED")
+                    or (match.get("gameMode") is not None and match.get("gameMode") != "ALL_PICK_RANKED")
+                    or (type(duration) in (int, float) and math.isfinite(duration) and duration < 900)
+                    or (match.get("rank") is not None and not _rank_ok(source, match.get("rank")))):
+                permanent = True
+        checked_at = prev[0] if (prev and permanent) else now
+        db.execute("INSERT OR REPLACE INTO games (id, started, checked, source, final) VALUES (?,NULL,?,?,?)",
+                   (mid, checked_at, source, int(permanent)))
         return 0
-    db.execute("INSERT OR REPLACE INTO games VALUES (?,?,?,?)", (mid, started, now, source))
+    patch_val = patch if type(patch) is int else None
+    db.execute("INSERT OR REPLACE INTO games (id, started, checked, source, final) VALUES (?,?,?,?,0)",
+               (mid, started, now, source))
     db.executemany("INSERT OR REPLACE INTO samples VALUES (?,?,?,?,?,?,?,?,?)", [
-        (mid, h, p, variant, win, json.dumps(order), json.dumps(start), json.dumps(talents), match["gameVersionId"])
+        (mid, h, p, variant, win, json.dumps(order), json.dumps(start), json.dumps(talents), patch_val)
         for h, p, variant, win, order, start, talents in samples])
     return 1
 
 
-def download(client, candidates, seen, catalog, trees, now):
+def download(client, candidates, seen, catalog, trees, now, *, stale=(), deadline=None):
     """Each match is looked up once even when several sources or heroes point to it."""
     def unique():
         for mid, source in candidates:
@@ -359,19 +544,26 @@ def download(client, candidates, seen, catalog, trees, now):
                 yield mid, source
 
     received = tried = 0
-    for batch in batches(unique(), BATCH):
+    iterator = unique()
+    while True:
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        batch = list(islice(iterator, BATCH))
+        if not batch:
+            break
         fields = [f"m{mid}: match(id: {mid}) {{ {MATCH_FIELDS} }}" for mid, _ in batch]
         data = client.query("{ " + " ".join(fields) + " }")
         with client.db:
             for mid, source in batch:
-                received += cache_game(client.db, mid, data.get(f"m{mid}"), source, catalog, trees, now)
+                received += cache_game(client.db, mid, data.get(f"m{mid}"), source, catalog, trees, now,
+                                       stale=mid in stale)
         tried += len(batch)
         if tried % 200 == 0:
             print(f"Received {received}/{tried} games, STRATZ requests today: {client.used()}", flush=True)
     return received, tried
 
 
-def aggregate(db, catalog, trees, now, contributions=None):
+def aggregate(db, catalog, trees, now, contributions=None, *, min_games=1, include_guide=False):
     """Read one role at a time to bound memory even on a full week of matches."""
     heroes = {}
     cursor = db.execute("SELECT s.hero, s.pos, s.variant, s.win, s.skills, s.items, s.talents, s.patch, "
@@ -381,7 +573,8 @@ def aggregate(db, catalog, trees, now, contributions=None):
     for (hero, pos), samples in groupby(cursor, key=lambda row: row[:2]):
         if pos not in catalog["heroes"].get(hero, {}):
             continue
-        rows, sources = [], []
+        unbiased_rows, unbiased_sources = [], []
+        guide_rows, guide_sources = [], []
         for _, _, variant, win, skills, items, talents, patch, started, mid, source in samples:
             order, start, picks = map(json.loads, (skills, items, talents))
             if not all(a in catalog["abilities"] for a in order) or any(a not in trees[hero] for a in picks):
@@ -390,14 +583,33 @@ def aggregate(db, catalog, trees, now, contributions=None):
                 start = []
             if not (order or start or picks):
                 continue
-            rows.append((variant, win, order, start, picks, patch, started))
+            row = (variant, win, order, start, picks, patch, started)
+            if source == "guide":
+                guide_rows.append(row)
+                if contributions is not None:
+                    guide_sources.append((variant, mid, source))
+            else:
+                unbiased_rows.append(row)
+                if contributions is not None:
+                    unbiased_sources.append((variant, mid, source))
+        chosen_entry, chosen_sources = None, None
+        if unbiased_rows:
+            entry = summarize(unbiased_rows, trees[hero], catalog["abilities"], now,
+                              catalog["items"], min_games=min_games)
+            if entry and (entry["skills"] or entry["start"] or entry["talents"]):
+                chosen_entry, chosen_sources = entry, unbiased_sources
+        if include_guide and guide_rows and (
+                chosen_entry is None or chosen_entry["skill_games"] < min_games
+                or chosen_entry["start_games"] < min_games):
+            entry = summarize(unbiased_rows + guide_rows, trees[hero], catalog["abilities"], now,
+                              catalog["items"], min_games=min_games)
+            if entry and (entry["skills"] or entry["start"] or entry["talents"]):
+                chosen_entry, chosen_sources = entry, unbiased_sources + guide_sources
+        if chosen_entry is not None:
+            heroes.setdefault(hero, {})[pos] = chosen_entry
             if contributions is not None:
-                sources.append((variant, mid, source))
-        if rows:
-            entry = summarize(rows, trees[hero], catalog["abilities"], now)
-            heroes.setdefault(hero, {})[pos] = entry
-            if contributions is not None:
-                contributions.update((mid, source) for facet, mid, source in sources if facet == entry["variant"])
+                contributions.update(
+                    (mid, source) for facet, mid, source in chosen_sources if facet == chosen_entry["variant"])
     return heroes
 
 
@@ -411,44 +623,81 @@ def thin_roles(jobs, heroes, minimum=1):
     return result
 
 
-def supplement(client, jobs, seen, catalog, trees, now):
+def _sufficient_coverage(jobs, catalog, heroes):
+    if not jobs or not heroes:
+        return False
+    covered = sum(1 for roles in heroes.values() for entry in roles.values()
+                  if entry["skills"] and entry["start"])
+    if len(jobs) < 10:
+        return covered == len(jobs)
+    covered_heroes = sum(1 for roles in heroes.values()
+                         if any(entry["skills"] and entry["start"] for entry in roles.values()))
+    return (covered >= math.ceil(len(jobs) * 0.9)
+            and covered_heroes >= math.ceil(len(catalog["heroes"]) * 0.95))
+
+
+def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_batch=OPENDOTA_HERO_BATCH):
     candidates = {}
     exhausted = False
     for target, extra in ((TARGET_GAMES, 40), (5, 100), (2, 160), (1, 300)):
+        if deadline is not None and time.monotonic() >= deadline:
+            print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
+            return
         remaining = client.limit - client.used()
         if remaining <= 0:
             raise BudgetExceeded
-        thin = thin_roles(jobs, aggregate(client.db, catalog, trees, now), target)
+        thin = thin_roles(jobs, aggregate(client.db, catalog, trees, now, include_guide=False), target)
         if not thin:
             break
         heroes = list(dict.fromkeys(h for h, p in sorted(thin, key=thin.get)))[:remaining * BATCH]
         print(f"OpenDota: {len(thin)} roles below {target} usable games for {len(heroes)} heroes", flush=True)
         # Give the least represented heroes priority and share the budget across the rest.
-        for hero in heroes:
-            if hero not in candidates and not exhausted:
-                try:
-                    candidates[hero] = opendota_ids(hero, now)
-                except ExplorerDailyLimit:
-                    print("OpenDota daily limit reached, using already collected candidates", flush=True)
-                    exhausted = True
-                except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as exc:
-                    print(f"OpenDota hero {hero}: {type(exc).__name__}, HTTP {getattr(exc, 'code', '-')}")
-                    candidates[hero] = []
-        groups = [list(islice((mid for mid in candidates.get(h, ()) if mid not in seen), extra)) for h in heroes]
-        ordered = ((mid, "opendota") for group in zip_longest(*groups) for mid in group if mid)
-        received, tried = download(client, ordered, seen, catalog, trees, now)
-        print(f"OpenDota: {received}/{tried} matches received", flush=True)
-        if not tried:
+        transient = False
+        round_received = round_tried = 0
+        for hero_group in batches(heroes, max(1, hero_batch)):
+            if deadline is not None and time.monotonic() >= deadline:
+                print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
+                return
+            if client.limit - client.used() <= 0:
+                raise BudgetExceeded
+            for hero in hero_group:
+                if deadline is not None and time.monotonic() >= deadline:
+                    print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
+                    return
+                if hero not in candidates and not exhausted:
+                    try:
+                        candidates[hero] = opendota_ids(hero, now)
+                    except ExplorerDailyLimit:
+                        print("OpenDota daily limit reached, using already collected candidates", flush=True)
+                        exhausted = True
+                    except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as exc:
+                        print(f"OpenDota hero {hero}: {type(exc).__name__}, HTTP {getattr(exc, 'code', '-')}")
+                        transient = True
+            groups = [list(islice((mid for mid in candidates.get(h, ()) if mid not in seen), extra)) for h in hero_group]
+            ordered = ((mid, "opendota") for group in zip_longest(*groups) for mid in group if mid)
+            received, tried = download(client, ordered, seen, catalog, trees, now, deadline=deadline)
+            round_received += received
+            round_tried += tried
+            if deadline is not None and time.monotonic() >= deadline:
+                print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
+                return
+        print(f"OpenDota: {round_received}/{round_tried} matches received", flush=True)
+        if not round_tried and (exhausted or not transient):
             break
 
 
-def publish(db, catalog, trees, out, now, previous=None):
-    contributions = {}
-    heroes = aggregate(db, catalog, trees, now, contributions)
+def publish(db, catalog, trees, out, now, previous=None, *, min_games=TARGET_GAMES):
     jobs = [(h, p) for h, roles in catalog["heroes"].items() for p in roles]
-    missing = thin_roles(jobs, heroes)
-    if missing:
-        print(f"Missing skill orders or starting items for {len(missing)} roles: {list(missing)[:40]}")
+    contributions = {}
+    heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=False)
+    if not _sufficient_coverage(jobs, catalog, heroes):
+        contributions = {}
+        heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=True)
+    if not _sufficient_coverage(jobs, catalog, heroes):
+        missing = [(h, p) for h, p in jobs
+                   if not (heroes.get(h, {}).get(p, {}).get("skills")
+                           and heroes.get(h, {}).get(p, {}).get("start"))]
+        print(f"Missing skill orders or starting items for {len(missing)} roles: {missing[:40]}")
         return False
     if previous is not None and not contributions.keys() - previous:
         print("No new contributing matches, keeping the existing file")
@@ -463,17 +712,18 @@ def publish(db, catalog, trees, out, now, previous=None):
     raw = {"format": protracker.FORMAT, "fetched_at": now, "source": " + ".join(sources),
            "source_url": "https://stratz.com/", "attribution": ", ".join(credits),
            "matches_by_source": counts, "heroes": heroes, "pending": [], "refused": [], "incomplete": False}
-    if not protracker.valid_builds(raw):
+    if not protracker.valid_builds(raw, now=now):
         raise ValueError("invalid aggregated builds")
     protracker.save(raw, out)
-    print(f"Published {len(heroes)} heroes, {len(jobs)} roles, matches: {counts}")
+    print(f"Published {len(heroes)} heroes, {sum(len(r) for r in heroes.values())}/{len(jobs)} roles, matches: {counts}")
     return True
 
 
-def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE):
+def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGET_GAMES, max_seconds=RUN_DEADLINE):
     if not stratz.token():
         raise ValueError("STRATZ_TOKEN missing")
     now = int(time.time())
+    deadline = None if max_seconds is None else time.monotonic() + max_seconds
     trees = talent_trees(catalog)
     jobs = [(h, p) for h, roles in catalog["heroes"].items() for p in roles]
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -481,20 +731,42 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE):
         init_db(db, now)
         client = Client(db)
         previous = {mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NOT NULL")}
-        seen = previous.union(mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NULL AND checked>=?",
-                                                          (now - 6 * 3600,)))
+        seen = previous.union(
+            mid for (mid,) in db.execute(
+                "SELECT id FROM games WHERE started IS NULL AND (final=1 OR checked>=?)",
+                (now - NEGATIVE_RECHECK,),
+            )
+        )
         try:
-            guides = guide_ids(client, jobs, now)
             live = valve_ids(mmr_path, now)
-            print(f"Candidates: {len(guides)} STRATZ guides, {len(live)} Valve games, {len(seen)} cached", flush=True)
-            high = priority_candidates(guides, live, seen, client.limit - client.used())
-            received, tried = download(client, high, seen, catalog, trees, now)
-            print(f"Priority games: {received}/{tried} received", flush=True)
-            supplement(client, jobs, seen, catalog, trees, now)
+            stale = _valve_stale_ids(mmr_path, now)
+            print(f"Candidates: {len(live)} Valve games, {len(seen)} cached", flush=True)
+            high = priority_candidates(live, seen, client.limit - client.used())
+            received, tried = download(client, high, seen, catalog, trees, now, stale=stale, deadline=deadline)
+            print(f"Priority Valve games: {received}/{tried} received", flush=True)
+            supplement(client, jobs, seen, catalog, trees, now, deadline=deadline)
+            unbiased = aggregate(db, catalog, trees, now, min_games=min_games, include_guide=False)
+            if not _sufficient_coverage(jobs, catalog, unbiased):
+                missing = sorted(
+                    [(h, p) for h, p in jobs
+                     if not (unbiased.get(h, {}).get(p, {}).get("skills")
+                             and unbiased.get(h, {}).get(p, {}).get("start"))],
+                    key=lambda pair: min(unbiased.get(pair[0], {}).get(pair[1], {}).get("skill_games", 0),
+                                         unbiased.get(pair[0], {}).get(pair[1], {}).get("start_games", 0)),
+                )
+                if missing and client.limit - client.used() > 0 and (deadline is None or time.monotonic() < deadline):
+                    guides = guide_ids(client, missing, now)
+                    extra = [(mid, "guide") for mid in guides if mid not in seen]
+                    rec, tr = download(client, extra, seen, catalog, trees, now, deadline=deadline)
+                    print(f"Fallback guide games: {rec}/{tr} received for {len(missing)} thin roles", flush=True)
         except BudgetExceeded:
             print("Daily STRATZ request limit reached")
+        except stratz.StratzError as exc:
+            print(f"STRATZ request failed: {type(exc).__name__}")
+            print(f"STRATZ requests: {client.calls} this run, {client.used()} today", flush=True)
+            return False
         print(f"STRATZ requests: {client.calls} this run, {client.used()} today", flush=True)
-        return publish(db, catalog, trees, out, int(time.time()), previous)
+        return publish(db, catalog, trees, out, int(time.time()), previous, min_games=min_games)
 
 
 def main():
