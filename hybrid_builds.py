@@ -1,4 +1,4 @@
-"""Daily role builds from seven days of STRATZ guides, high-MMR Valve games and OpenDota.
+"""Role builds from up to 14 days (patch-aware) of Divine 1+ to ~8500 MMR games via STRATZ, Valve and OpenDota.
 
 Only anonymized observations are cached. A failed or incomplete run leaves the public file intact.
 """
@@ -22,13 +22,22 @@ import protracker
 import stratz
 
 DAY = 86400
-WINDOW = 7 * DAY
+WINDOW = 14 * DAY
 NEGATIVE_RECHECK = 6 * 3600
 BATCH = 20
 OPENDOTA_HERO_BATCH = 12
-RUN_DEADLINE = 35 * 60
-DAILY_LIMIT = 480  # includes all retries and restarts on the same UTC day
-TARGET_GAMES = 15
+RUN_DEADLINE = 25 * 60
+DAILY_LIMIT = 1600  # includes all retries and restarts on the same UTC day
+RUN_REQUEST_LIMIT = 400
+TARGET_GAMES = 15  # minimum usable games per role to publish
+COLLECTION_TARGET = 100  # targeted per-hero sampling goal for rare roles
+TARGET_WINDOW_MATCHES = 70_000
+STEADY_RUN_BUDGET = 75
+PATCH_MIN_GAMES = 200
+BULK_LAG = 6 * 3600
+BULK_DAY_LIMIT = 4000
+MAX_BULK_EXPLORER_CALLS = 6
+OPENDOTA_CHUNK_DAYS = 7
 DB_FILE = paths.CACHE / "hybrid_builds.sqlite"
 MMR_FILE = paths.CACHE / "mmr_pilot.sqlite"
 LAYOUT = paths.BUNDLED / "assets" / "talent_layout.json"
@@ -232,7 +241,7 @@ def _rate(wins, games):
     return round(wins / games, 6) if games else None
 
 
-def summarize(rows, tree, abilities, now, items=None, min_games=1):
+def summarize(rows, tree, abilities, now, items=None, min_games=1, *, days=None):
     """Use a single dominant facet for all three tables, including their denominators."""
     if not rows:
         return None
@@ -285,7 +294,7 @@ def summarize(rows, tree, abilities, now, items=None, min_games=1):
     return {"games": len(rows), "win_rate": _rate(sum(r[1] for r in rows), len(rows)),
             "skill_games": skill_games, "start_games": start_games,
             "variant": variant, "skills": skills, "start": start, "talents": talents, "items": [],
-            "days": WINDOW // DAY, "patch": patch, "latest_match_at": latest,
+            "days": WINDOW // DAY if days is None else days, "patch": patch, "latest_match_at": latest,
             "fetched_at": now, "v": protracker.ITEM_VERSION}
 
 
@@ -293,11 +302,19 @@ class BudgetExceeded(Exception):
     pass
 
 
-class ExplorerDailyLimit(Exception):
+class RunBudgetExceeded(BudgetExceeded):
     pass
 
 
+class ExplorerDailyLimit(Exception):
+    def __init__(self, partial=()):
+        super().__init__("OpenDota Explorer daily limit reached")
+        self.partial = list(partial)
+
+
 def init_db(db, now):
+    db.execute("PRAGMA cache_size = -4000")
+    db.execute("PRAGMA temp_store = FILE")
     db.executescript("""
         CREATE TABLE IF NOT EXISTS requests(day INTEGER PRIMARY KEY, used INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS games(
@@ -307,6 +324,7 @@ def init_db(db, now):
             game INTEGER, hero INTEGER, pos INTEGER, variant INTEGER, win INTEGER,
             skills TEXT, items TEXT, talents TEXT, patch INTEGER, PRIMARY KEY(game, hero));
         CREATE INDEX IF NOT EXISTS role ON samples(hero, pos);
+        CREATE INDEX IF NOT EXISTS games_started ON games(started);
     """)
     cols = {row[1] for row in db.execute("PRAGMA table_info(games)")}
     if "final" not in cols:
@@ -318,17 +336,26 @@ def init_db(db, now):
 
 
 class Client:
-    def __init__(self, db, limit=DAILY_LIMIT):
+    def __init__(self, db, limit=DAILY_LIMIT, run_limit=None):
         self.db = db
         self.limit = limit
+        self.run_limit = run_limit
         self.calls = 0
 
     def used(self):
         row = self.db.execute("SELECT used FROM requests WHERE day=?", (int(time.time()) // DAY,)).fetchone()
         return row[0] if row else 0
 
+    def remaining(self):
+        daily_left = max(0, self.limit - self.used())
+        if self.run_limit is None:
+            return daily_left
+        return min(daily_left, max(0, self.run_limit - self.calls))
+
     def reserve(self):
         # Commit the reservation before the network call. Interrupted runs cannot reset the budget.
+        if self.run_limit is not None and self.calls >= self.run_limit:
+            raise RunBudgetExceeded
         if self.calls:
             time.sleep(stratz.REQUEST_PAUSE)
         day = int(time.time()) // DAY
@@ -434,19 +461,7 @@ def priority_candidates(live, seen, remaining, guides=()):
     return selected
 
 
-def opendota_ids(hero, now, limit=800):
-    # A full-week sort times out on popular heroes. Bound each index scan in one Explorer request.
-    if limit <= 0:
-        return []
-    start, end = int(now - WINDOW), int(now - 3 * 3600)
-    days = range(start, end + 1, DAY)
-    per_day = (limit + len(days) - 1) // len(days)
-    sql = " UNION ALL ".join(
-        "(SELECT match_id, start_time, avg_rank_tier FROM public_matches "
-        "WHERE lobby_type = 7 AND game_mode = 22 AND duration >= 900 AND avg_rank_tier >= 70 "
-        f"AND start_time BETWEEN {day} AND {min(day + DAY - 1, end)} "
-        f"AND ({int(hero)} = ANY(radiant_team) OR {int(hero)} = ANY(dire_team)) "
-        f"ORDER BY start_time DESC LIMIT {per_day})" for day in days)
+def _explorer_query(sql):
     request = urllib.request.Request(EXPLORER + "?" + urllib.parse.urlencode({"sql": sql}),
                                      headers={"User-Agent": "dota-draft-helper"})
     delay = EXPLORER_PAUSE
@@ -457,25 +472,7 @@ def opendota_ids(hero, now, limit=800):
                 payload = json.load(resp)
             if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
                 raise ValueError("unexpected OpenDota Explorer payload")
-            rows = payload["rows"]
-            # Even a short first batch should span the week. STRATZ may still be processing recent games.
-            groups = [[] for _ in days]
-            recent = []
-            for row in rows:
-                if not isinstance(row, dict):
-                    continue
-                started = _parse_int(row.get("start_time"))
-                rank = _parse_int(row.get("avg_rank_tier"))
-                mid = _parse_int(row.get("match_id"))
-                if started is None or rank is None or mid is None or mid <= 0:
-                    continue
-                if start <= started <= end and rank >= 70:
-                    group = recent if started > now - 12 * 3600 else groups[(started - start) // DAY]
-                    group.append((rank, started, mid))
-            daily = [sorted(group, reverse=True) for group in reversed(groups)]
-            ordered = [row for batch in zip_longest(*daily) for row in batch if row]
-            ordered.extend(sorted(recent, reverse=True))
-            return list(dict.fromkeys(mid for _, _, mid in ordered))[:limit]
+            return payload["rows"]
         except urllib.error.HTTPError as exc:
             # Explorer reports a database read timeout as 400, even for a valid query.
             if exc.code == 400:
@@ -499,6 +496,108 @@ def opendota_ids(hero, now, limit=800):
             if attempt == 2:
                 raise
             delay = EXPLORER_PAUSE
+
+
+def opendota_bulk_ids(now, needed, seen=(), *, max_calls=MAX_BULK_EXPLORER_CALLS,
+                      day_limit=BULK_DAY_LIMIT, deadline=None):
+    """Fetch unbiased Divine 1+ match IDs day-by-day backward, over-fetching 2x to prefer higher ranks."""
+    if needed <= 0 or max_calls <= 0 or day_limit <= 0:
+        return []
+    window_start, window_end = int(now - WINDOW), int(now - BULK_LAG)
+    if window_end < window_start:
+        return []
+    seen_set = seen if isinstance(seen, (set, frozenset)) else set(seen)
+    unseen = {}
+    calls = 0
+    day_end = window_end
+    while day_end >= window_start and calls < max_calls and len(unseen) < needed * 2:
+        if deadline is not None and time.monotonic() >= deadline:
+            break
+        day_start = max(window_start, day_end - DAY + 1)
+        sql = ("SELECT match_id, start_time, avg_rank_tier FROM public_matches "
+               "WHERE lobby_type = 7 AND game_mode = 22 AND duration >= 900 AND avg_rank_tier >= 70 "
+               f"AND start_time BETWEEN {day_start} AND {day_end} "
+               f"ORDER BY start_time DESC LIMIT {int(day_limit)}")
+        try:
+            rows = _explorer_query(sql)
+        except ExplorerDailyLimit as exc:
+            ordered = [mid for _, _, mid in sorted(unseen.values(), reverse=True)][:needed]
+            raise ExplorerDailyLimit(ordered) from exc
+        calls += 1
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            started = _parse_int(row.get("start_time"))
+            rank = _parse_int(row.get("avg_rank_tier"))
+            mid = _parse_int(row.get("match_id"))
+            if started is None or rank is None or mid is None or mid <= 0:
+                continue
+            if window_start <= started <= window_end and rank >= 70 and mid not in seen_set and mid not in unseen:
+                unseen[mid] = (rank, started, mid)
+        day_end = day_start - 1
+    return [mid for _, _, mid in sorted(unseen.values(), reverse=True)][:needed]
+
+
+def _opendota_hero_sql(hero, chunk_days, end, per_day):
+    return " UNION ALL ".join(
+        "(SELECT match_id, start_time, avg_rank_tier FROM public_matches "
+        "WHERE lobby_type = 7 AND game_mode = 22 AND duration >= 900 AND avg_rank_tier >= 70 "
+        f"AND start_time BETWEEN {day} AND {min(day + DAY - 1, end)} "
+        f"AND ({int(hero)} = ANY(radiant_team) OR {int(hero)} = ANY(dire_team)) "
+        f"ORDER BY start_time DESC LIMIT {per_day})" for day in chunk_days)
+
+
+def opendota_ids(hero, now, limit=800):
+    # A full-window sort times out on popular heroes. Bound each daily scan in <=7-day Explorer chunks.
+    if limit <= 0:
+        return []
+    start, end = int(now - WINDOW), int(now - 3 * 3600)
+    days = list(range(start, end + 1, DAY))
+    if not days:
+        return []
+    chunks = [days[max(0, i - OPENDOTA_CHUNK_DAYS):i] for i in range(len(days), 0, -OPENDOTA_CHUNK_DAYS)]
+    groups = [[] for _ in days]
+    recent = []
+    valid_count = 0
+
+    def ingest(rows):
+        nonlocal valid_count
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            started = _parse_int(row.get("start_time"))
+            rank = _parse_int(row.get("avg_rank_tier"))
+            mid = _parse_int(row.get("match_id"))
+            if started is None or rank is None or mid is None or mid <= 0:
+                continue
+            if start <= started <= end and rank >= 70:
+                group = recent if started > now - 12 * 3600 else groups[(started - start) // DAY]
+                group.append((rank, started, mid))
+                valid_count += 1
+
+    def finalize():
+        daily = [sorted(group, reverse=True) for group in reversed(groups)]
+        ordered = [row for batch in zip_longest(*daily) for row in batch if row]
+        ordered.extend(sorted(recent, reverse=True))
+        return list(dict.fromkeys(mid for _, _, mid in ordered))[:limit]
+
+    for idx, chunk in enumerate(chunks):
+        if idx > 0 and valid_count >= limit // 2:
+            break
+        per_day = (limit + len(chunk) - 1) // len(chunk)
+        sql = _opendota_hero_sql(hero, chunk, end, per_day)
+        try:
+            rows = _explorer_query(sql)
+        except ExplorerDailyLimit as exc:
+            if valid_count:
+                raise ExplorerDailyLimit(finalize()) from exc
+            raise
+        except (OSError, http.client.HTTPException, ValueError):
+            if idx > 0 and valid_count:
+                break
+            raise
+        ingest(rows)
+    return finalize()
 
 
 def _rank_ok(source, rank):
@@ -548,7 +647,7 @@ def cache_game(db, mid, match, source, catalog, trees, now, *, stale=False):
     return 1
 
 
-def download(client, candidates, seen, catalog, trees, now, *, stale=(), deadline=None):
+def download(client, candidates, seen, catalog, trees, now, *, stale=(), deadline=None, max_requests=None):
     """Each match is looked up once even when several sources or heroes point to it."""
     def unique():
         for mid, source in candidates:
@@ -557,9 +656,12 @@ def download(client, candidates, seen, catalog, trees, now, *, stale=(), deadlin
                 yield mid, source
 
     received = tried = 0
+    start_calls = client.calls
     iterator = unique()
     while True:
         if deadline is not None and time.monotonic() >= deadline:
+            break
+        if max_requests is not None and client.calls - start_calls >= max_requests:
             break
         batch = list(islice(iterator, BATCH))
         if not batch:
@@ -576,13 +678,81 @@ def download(client, candidates, seen, catalog, trees, now, *, stale=(), deadlin
     return received, tried
 
 
-def aggregate(db, catalog, trees, now, contributions=None, *, min_games=1, include_guide=False):
-    """Read one role at a time to bound memory even on a full week of matches."""
+def detect_active_patch(db, now, *, min_games=None):
+    """Return (active_patch, earliest_started) when >=2 confirmed patches exist in WINDOW, else (None, None)."""
+    threshold = PATCH_MIN_GAMES if min_games is None else min_games
+    rows = db.execute(
+        "SELECT s.patch, COUNT(DISTINCT s.game), MIN(g.started) "
+        "FROM samples s JOIN games g ON s.game=g.id "
+        "WHERE g.started BETWEEN ? AND ? AND s.patch IS NOT NULL "
+        "GROUP BY s.patch",
+        (now - WINDOW, now),
+    ).fetchall()
+    confirmed = [(patch, earliest) for patch, count, earliest in rows
+                 if type(patch) is int and count >= threshold]
+    if len(confirmed) < 2:
+        return None, None
+    return max(confirmed, key=lambda pair: pair[0])
+
+
+def active_match_count(db, now, *, patch_min=None):
+    if patch_min is None:
+        return db.execute(
+            "SELECT COUNT(*) FROM games WHERE started BETWEEN ? AND ? AND source != 'guide'",
+            (now - WINDOW, now),
+        ).fetchone()[0]
+    return db.execute(
+        "SELECT COUNT(DISTINCT s.game) FROM samples s JOIN games g ON s.game=g.id "
+        "WHERE g.started BETWEEN ? AND ? AND g.source != 'guide' AND s.patch >= ?",
+        (now - WINDOW, now, patch_min),
+    ).fetchone()[0]
+
+
+def role_counts(db, catalog, now, *, patch_min=None):
+    """Fast SQL count of usable unbiased skill/start games per (hero, pos) on the dominant facet."""
+    sql = ("SELECT s.hero, s.pos, s.variant, s.skills != '[]', s.items != '[]' "
+           "FROM samples s CROSS JOIN games g ON s.game=g.id "
+           "WHERE g.started BETWEEN ? AND ? AND g.source != 'guide'")
+    params = [now - WINDOW, now]
+    if patch_min is not None:
+        sql += " AND s.patch >= ?"
+        params.append(patch_min)
+    sql += " ORDER BY s.hero, s.pos"
     heroes = {}
-    cursor = db.execute("SELECT s.hero, s.pos, s.variant, s.win, s.skills, s.items, s.talents, s.patch, "
-                        "g.started, g.id, g.source "
-                        "FROM samples s JOIN games g ON s.game=g.id WHERE g.started BETWEEN ? AND ? "
-                        "ORDER BY s.hero, s.pos, g.started DESC, s.game DESC", (now - WINDOW, now))
+    cursor = db.execute(sql, params)
+    for (hero, pos), rows in groupby(cursor, key=lambda r: r[:2]):
+        if pos not in catalog["heroes"].get(hero, {}):
+            continue
+        by_variant = {}
+        for _, _, variant, has_skill, has_start in rows:
+            cell = by_variant.get(variant)
+            if cell is None:
+                by_variant[variant] = [1, int(bool(has_skill)), int(bool(has_start))]
+            else:
+                cell[0] += 1
+                if has_skill:
+                    cell[1] += 1
+                if has_start:
+                    cell[2] += 1
+        best = min(by_variant, key=lambda v: (-by_variant[v][0], v))
+        _, skill_g, start_g = by_variant[best]
+        heroes.setdefault(hero, {})[pos] = {"skill_games": skill_g, "start_games": start_g}
+    return heroes
+
+
+def aggregate(db, catalog, trees, now, contributions=None, *, min_games=1, include_guide=False,
+              patch_min=None, window_days=None):
+    """Read one role at a time using INDEX role to bound memory without temp sorting."""
+    heroes = {}
+    sql = ("SELECT s.hero, s.pos, s.variant, s.win, s.skills, s.items, s.talents, s.patch, "
+           "g.started, g.id, g.source "
+           "FROM samples s CROSS JOIN games g ON s.game=g.id WHERE g.started BETWEEN ? AND ?")
+    params = [now - WINDOW, now]
+    if patch_min is not None:
+        sql += " AND s.patch >= ?"
+        params.append(patch_min)
+    sql += " ORDER BY s.hero, s.pos"
+    cursor = db.execute(sql, params)
     for (hero, pos), samples in groupby(cursor, key=lambda row: row[:2]):
         if pos not in catalog["heroes"].get(hero, {}):
             continue
@@ -610,14 +780,14 @@ def aggregate(db, catalog, trees, now, contributions=None, *, min_games=1, inclu
         chosen_entry, chosen_sources = None, None
         if unbiased_rows:
             entry = summarize(unbiased_rows, trees[hero], catalog["abilities"], now,
-                              catalog["items"], min_games=min_games)
+                              catalog["items"], min_games=min_games, days=window_days)
             if entry and (entry["skills"] or entry["start"] or entry["talents"]):
                 chosen_entry, chosen_sources = entry, unbiased_sources
         if include_guide and guide_rows and (
                 chosen_entry is None or chosen_entry["skill_games"] < min_games
                 or chosen_entry["start_games"] < min_games):
             entry = summarize(unbiased_rows + guide_rows, trees[hero], catalog["abilities"], now,
-                              catalog["items"], min_games=min_games)
+                              catalog["items"], min_games=min_games, days=window_days)
             if entry and (entry["skills"] or entry["start"] or entry["talents"]):
                 chosen_entry, chosen_sources = entry, unbiased_sources + guide_sources
         if chosen_entry is not None:
@@ -651,17 +821,18 @@ def _sufficient_coverage(jobs, catalog, heroes):
             and covered_heroes >= math.ceil(len(catalog["heroes"]) * 0.95))
 
 
-def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_batch=OPENDOTA_HERO_BATCH):
+def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_batch=OPENDOTA_HERO_BATCH,
+               patch_min=None, explorer_exhausted=False):
     candidates = {}
-    exhausted = False
-    for target, extra in ((TARGET_GAMES, 40), (5, 100), (2, 160), (1, 300)):
+    exhausted = explorer_exhausted
+    for target, extra in ((COLLECTION_TARGET, 40), (TARGET_GAMES, 60), (5, 100), (2, 160), (1, 300)):
         if deadline is not None and time.monotonic() >= deadline:
             print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
             return
-        remaining = client.limit - client.used()
+        remaining = client.remaining()
         if remaining <= 0:
             raise BudgetExceeded
-        thin = thin_roles(jobs, aggregate(client.db, catalog, trees, now, include_guide=False), target)
+        thin = thin_roles(jobs, role_counts(client.db, catalog, now, patch_min=patch_min), target)
         if not thin:
             break
         heroes = list(dict.fromkeys(h for h, p in sorted(thin, key=thin.get)))[:remaining * BATCH]
@@ -673,7 +844,7 @@ def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_b
             if deadline is not None and time.monotonic() >= deadline:
                 print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
                 return
-            if client.limit - client.used() <= 0:
+            if client.remaining() <= 0:
                 raise BudgetExceeded
             for hero in hero_group:
                 if deadline is not None and time.monotonic() >= deadline:
@@ -682,8 +853,10 @@ def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_b
                 if hero not in candidates and not exhausted:
                     try:
                         candidates[hero] = opendota_ids(hero, now)
-                    except ExplorerDailyLimit:
+                    except ExplorerDailyLimit as exc:
                         print("OpenDota daily limit reached, using already collected candidates", flush=True)
+                        if exc.partial:
+                            candidates[hero] = exc.partial
                         exhausted = True
                     except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as exc:
                         print(f"OpenDota hero {hero}: {type(exc).__name__}, HTTP {getattr(exc, 'code', '-')}")
@@ -701,13 +874,31 @@ def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_b
             break
 
 
+def _patch_window_days(now, earliest):
+    if type(earliest) not in (int, float) or not math.isfinite(earliest):
+        return WINDOW // DAY
+    return max(1, min(WINDOW // DAY, math.ceil(max(0, now - earliest) / DAY)))
+
+
 def publish(db, catalog, trees, out, now, previous=None, *, min_games=TARGET_GAMES):
     jobs = [(h, p) for h, roles in catalog["heroes"].items() for p in roles]
+    active_patch, earliest_patch = detect_active_patch(db, now)
+    patch_days = _patch_window_days(now, earliest_patch) if active_patch is not None else WINDOW // DAY
     contributions = {}
-    heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=False)
+    heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=False,
+                       patch_min=active_patch, window_days=patch_days)
+    if active_patch is not None and not _sufficient_coverage(jobs, catalog, heroes):
+        print(f"Patch {active_patch} below coverage threshold, falling back to full {WINDOW // DAY}-day window",
+              flush=True)
+        active_patch = None
+        patch_days = WINDOW // DAY
+        contributions = {}
+        heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=False,
+                           patch_min=None, window_days=patch_days)
     if not _sufficient_coverage(jobs, catalog, heroes):
         contributions = {}
-        heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=True)
+        heroes = aggregate(db, catalog, trees, now, contributions, min_games=min_games, include_guide=True,
+                           patch_min=active_patch, window_days=patch_days)
     if not _sufficient_coverage(jobs, catalog, heroes):
         missing = [(h, p) for h, p in jobs
                    if not (heroes.get(h, {}).get(p, {}).get("skills")
@@ -734,7 +925,8 @@ def publish(db, catalog, trees, out, now, previous=None, *, min_games=TARGET_GAM
     return True
 
 
-def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGET_GAMES, max_seconds=RUN_DEADLINE):
+def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGET_GAMES,
+            max_seconds=RUN_DEADLINE, run_limit=RUN_REQUEST_LIMIT):
     if not stratz.token():
         raise ValueError("STRATZ_TOKEN missing")
     now = int(time.time())
@@ -744,7 +936,7 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(db_path, timeout=10)) as db:
         init_db(db, now)
-        client = Client(db)
+        client = Client(db, run_limit=run_limit)
         previous = {mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NOT NULL")}
         seen = previous.union(
             mid for (mid,) in db.execute(
@@ -752,15 +944,44 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
                 (now - NEGATIVE_RECHECK,),
             )
         )
+        explorer_exhausted = False
         try:
             live = valve_ids(mmr_path, now)
             stale = _valve_stale_ids(mmr_path, now)
             print(f"Candidates: {len(live)} Valve games, {len(seen)} cached", flush=True)
-            high = priority_candidates(live, seen, client.limit - client.used())
+            high = priority_candidates(live, seen, client.remaining())
             received, tried = download(client, high, seen, catalog, trees, now, stale=stale, deadline=deadline)
             print(f"Priority Valve games: {received}/{tried} received", flush=True)
-            supplement(client, jobs, seen, catalog, trees, now, deadline=deadline)
-            unbiased = aggregate(db, catalog, trees, now, min_games=min_games, include_guide=False)
+
+            active_patch, _ = detect_active_patch(db, now)
+            rem = client.remaining()
+            if rem >= 2 and (deadline is None or time.monotonic() < deadline):
+                active_count = active_match_count(db, now, patch_min=active_patch)
+                max_bulk_reqs = max(1, int(rem * 0.70))
+                bulk_reqs = min(STEADY_RUN_BUDGET, max_bulk_reqs) if active_count >= TARGET_WINDOW_MATCHES else max_bulk_reqs
+                bulk_ids = []
+                try:
+                    bulk_ids = opendota_bulk_ids(now, bulk_reqs * BATCH, seen, deadline=deadline)
+                except ExplorerDailyLimit as exc:
+                    print("OpenDota daily limit reached during bulk scan, using collected candidates", flush=True)
+                    bulk_ids = exc.partial
+                    explorer_exhausted = True
+                except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as exc:
+                    print(f"OpenDota bulk scan failed: {type(exc).__name__}, HTTP {getattr(exc, 'code', '-')}")
+                if bulk_ids:
+                    brec, btr = download(client, ((mid, "opendota") for mid in bulk_ids), seen,
+                                         catalog, trees, now, deadline=deadline, max_requests=bulk_reqs)
+                    print(f"Bulk Divine+ games: {brec}/{btr} received (window={active_count})", flush=True)
+                    active_patch, _ = detect_active_patch(db, now)
+
+            supplement(client, jobs, seen, catalog, trees, now, deadline=deadline,
+                       patch_min=active_patch, explorer_exhausted=explorer_exhausted)
+            active_patch, _ = detect_active_patch(db, now)
+            unbiased = aggregate(db, catalog, trees, now, min_games=min_games, include_guide=False,
+                                 patch_min=active_patch)
+            if active_patch is not None and not _sufficient_coverage(jobs, catalog, unbiased):
+                unbiased = aggregate(db, catalog, trees, now, min_games=min_games, include_guide=False,
+                                     patch_min=None)
             if not _sufficient_coverage(jobs, catalog, unbiased):
                 missing = sorted(
                     [(h, p) for h, p in jobs
@@ -769,11 +990,13 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
                     key=lambda pair: min(unbiased.get(pair[0], {}).get(pair[1], {}).get("skill_games", 0),
                                          unbiased.get(pair[0], {}).get(pair[1], {}).get("start_games", 0)),
                 )
-                if missing and client.limit - client.used() > 0 and (deadline is None or time.monotonic() < deadline):
+                if missing and client.remaining() > 0 and (deadline is None or time.monotonic() < deadline):
                     guides = guide_ids(client, missing, now)
                     extra = [(mid, "guide") for mid in guides if mid not in seen]
                     rec, tr = download(client, extra, seen, catalog, trees, now, deadline=deadline)
                     print(f"Fallback guide games: {rec}/{tr} received for {len(missing)} thin roles", flush=True)
+        except RunBudgetExceeded:
+            print("Per-run STRATZ request limit reached")
         except BudgetExceeded:
             print("Daily STRATZ request limit reached")
         except stratz.StratzError as exc:

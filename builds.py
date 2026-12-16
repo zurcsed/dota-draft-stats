@@ -92,7 +92,17 @@ def summarize_networth(rows):
     return curves
 
 
-def summarize(rows_by_kind):
+def _curve_matches(curves, bracket):
+    """Real match count for a bracket from STRATZ minute-1 networth stats (0 when absent)."""
+    curve = (curves or {}).get(bracket or "ALL") or []
+    for row in curve:
+        if isinstance(row, (list, tuple)) and len(row) >= 3 and row[0] == 1 and type(row[2]) is int and row[2] > 0:
+            return row[2]
+    return max((row[2] for row in curve if isinstance(row, (list, tuple)) and len(row) >= 3
+                and type(row[2]) is int and row[2] > 0), default=0)
+
+
+def summarize(rows_by_kind, matches=None):
     """Rows of every week of one hero/position -> the summary described at the top."""
     start, boots, items, talents = {}, {}, {}, {}
     skills, first = {}, {}
@@ -126,8 +136,9 @@ def summarize(rows_by_kind):
         cell[2] = (cell[2] * cell[0] + (row["timeAverage"] or 0) / 60 * row["matchCount"]) / max(cell[0] + row["matchCount"], 1)
         cell[0] += row["matchCount"]
         cell[1] += row["winCount"]
-    matches = max((games for copies in start.values() for games, _ in copies.values()), default=0)
-    return {"matches": matches, "start": start, "boots": boots, "items": items, "skills": skills, "first": first,
+    start_matches = max((games for copies in start.values() for games, _ in copies.values()), default=0)
+    total_matches = (int(matches) if type(matches) in (int, float) and matches > 0 else start_matches)
+    return {"matches": total_matches, "start": start, "boots": boots, "items": items, "skills": skills, "first": first,
             "talents": talents}
 
 
@@ -168,7 +179,7 @@ def fetch_hero(hero, positions, weeks):
               for p in positions}
     thin = []
     for p in positions:
-        summary = summarize(strong[p])
+        summary = summarize(strong[p], matches=_curve_matches(curves[p], BRACKET))
         if summary["matches"] >= MIN_MATCHES:
             found[p] = dict(summary, bracket=BRACKET)
         else:
@@ -176,7 +187,7 @@ def fetch_hero(hero, positions, weeks):
     if thin:
         everyone = _split(stratz._query(_query(hero, thin, weeks, None))["heroStats"], thin, weeks)
         for p in thin:
-            found[p] = dict(summarize(everyone[p]), bracket=None)
+            found[p] = dict(summarize(everyone[p], matches=_curve_matches(curves[p], "ALL")), bracket=None)
     for p in found:
         found[p]["networth"] = curves[p]
     return found
@@ -313,12 +324,14 @@ def describe(builds, hero, position):
     """Readable lines of one build, for checking it by eye against other sites."""
     entry = builds["heroes"][hero][position]
     items, abilities = builds["items"], builds["abilities"]
-    games = entry["matches"] or 1
+    shown_matches = (_curve_matches(entry.get("networth"), entry.get("bracket")) or entry["matches"]
+                     if "bracket" in entry else entry["matches"])
+    games = shown_matches or 1
 
     def item(i):
         return items.get(i, [f"#{i}", f"#{i}", 0])[1]
 
-    lines = [f"position {position}, ~{entry['matches']} games, "
+    lines = [f"position {position}, ~{shown_matches} games, "
              + ("Divine+Immortal" if entry["bracket"] else "all ranks (too few strong games)")]
     start = sorted(((copies[1][0], i, max(copies)) for i, copies in entry["start"].items() if 1 in copies), reverse=True)
     lines.append("start: " + ", ".join(f"{item(i)}" + (f" x{n}" if n > 1 else "") + f" {g / games:.0%}"

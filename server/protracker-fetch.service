@@ -1,5 +1,5 @@
 [Unit]
-Description=Build daily skill and talent recommendations for the shared feed
+Description=Build skill and talent recommendations for the shared feed
 After=network-online.target
 
 [Service]
@@ -9,5 +9,8 @@ WorkingDirectory=/opt/dota-collector
 EnvironmentFile=-/etc/dota-collector.env
 UnsetEnvironment=STEAM_API_KEY TG_API_ID TG_API_HASH TG_SESSION KSG_INIT_DATA GH_FEED_TOKEN
 ExecStart=/usr/bin/python3 -u hybrid_builds.py --builds /opt/dota-collector/public/builds.json --out /opt/dota-collector/public/protracker.json
-MemoryMax=200M
+Nice=10
+IOSchedulingClass=idle
+MemoryHigh=256M
+MemoryMax=384M
 TimeoutStartSec=90min

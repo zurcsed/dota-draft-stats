@@ -1,8 +1,8 @@
 [Unit]
-Description=Refresh skill and talent recommendations daily
+Description=Refresh skill and talent recommendations four times daily
 
 [Timer]
-OnCalendar=*-*-* 21:30:00 UTC
+OnCalendar=*-*-* 04,10,16,21:30:00 UTC
 
 [Install]
 WantedBy=timers.target
