@@ -6,3 +6,7 @@ Type=oneshot
 User=collector
 WorkingDirectory=/opt/dota-collector
 ExecStart=/usr/bin/python3 /opt/dota-collector/valve_export.py /opt/dota-collector/public/valve_stats.json 14 --prune 14
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=512M
+TimeoutStartSec=45min

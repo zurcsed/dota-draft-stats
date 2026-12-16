@@ -125,7 +125,7 @@ def build_files(statistics, folder, now=None, get=None):
         _write(folder / "builds.json", fresh)
     copies = (get(os.environ.get("PROTRACKER_URL") or PROTRACKER_URL), get(data.feed_file_url("protracker.json")))
     pro = max((raw for raw in copies if protracker.parse(raw, now=fixed_now)),
-              key=lambda raw: raw["fetched_at"], default=None)
+              key=lambda raw: (not bool(raw.get("incomplete")), raw["fetched_at"]), default=None)
     if pro:
         _write(folder / "protracker.json", dict(pro, attribution=pro.get("attribution") or protracker.ATTRIBUTION))
     publish_dark_carnival(folder, get, now=fixed_now)

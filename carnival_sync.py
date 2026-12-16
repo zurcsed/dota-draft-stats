@@ -123,8 +123,10 @@ def _convert_hero_upgrades(upg_obj, previous=None):
     out = dict(previous or {})
     if not isinstance(upg_obj, dict):
         return out
-    steps = upg_obj.get("steps") or ()
-    order = upg_obj.get("order") or ()
+    steps = upg_obj.get("steps")
+    steps = steps if isinstance(steps, (list, tuple)) else ()
+    order = upg_obj.get("order")
+    order = order if isinstance(order, (list, tuple)) else ()
     for st in steps:
         if not isinstance(st, dict):
             continue
@@ -266,10 +268,11 @@ def convert_ksg_payload(boot, ev, base_catalog=None, now=None):
                         }
 
             souv_map = {}
-            stiers = g.get("stiers") or {}
+            stiers = g.get("stiers") if isinstance(g.get("stiers"), dict) else {}
             for stl in ("S", "A", "B", "C"):
                 slugs = []
-                for s in stiers.get(stl) or ():
+                tier_items = stiers.get(stl)
+                for s in (tier_items if isinstance(tier_items, (list, tuple)) else ()):
                     skey = s.get("key") if isinstance(s, dict) else str(s)
                     if skey:
                         slugs.append(skey)
@@ -577,7 +580,7 @@ def fetch_via_telegram_web(*, profile_dir=WEB_PROFILE_DIR, headless=True, timeou
     if not (captured["boot"] and captured["ev"]):
         raise RuntimeError(
             "Не удалось получить данные из @KSGDOTA_bot через Telegram Web. "
-            "Запусти Подключить_обновление_Балагана.bat и войди в Telegram Web."
+            "Проверь вход в профиле Telegram Web или используй обновление через GitHub Actions."
         )
     return captured["boot"], captured["ev"]
 

@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     outputs:
       valve: ${{ steps.valve.outcome }}
       freshness: ${{ steps.freshness.outcome }}
@@ -44,7 +45,7 @@ jobs:
         if: steps.carnival.outputs.due == 'true'
         id: telethon
         continue-on-error: true
-        run: python -m pip install --disable-pip-version-check 'telethon==1.46.0'
+        run: timeout --kill-after=10s 120s python -m pip install --disable-pip-version-check 'telethon==1.46.0'
       - name: Refresh Dark Carnival from Telegram
         if: steps.telethon.outcome == 'success'
         id: carnival_sync
@@ -75,6 +76,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write

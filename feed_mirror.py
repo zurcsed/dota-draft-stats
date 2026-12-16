@@ -43,14 +43,18 @@ def check_positions(row, items, pro, now):
                 or now - entry["fetched_at"] > PRO_MAX_AGE for entry in positions.values())
     row["stale_positions"] = stale
     expected = {(hero, role) for hero, roles in items["heroes"].items() for role in roles} if items else None
-    row["missing_positions"] = len(expected - positions.keys()) if items else None
+    missing = len(expected - positions.keys()) if items else None
+    row["missing_positions"] = missing
     row["extra_positions"] = len(positions.keys() - expected) if items else None
     row["incomplete"] = bool(pro and pro.get("incomplete"))
+    missing_warn = bool(expected) and missing > max(15, int(len(expected) * 0.10))
     if row["incomplete"]:
         row["message"] += " · сбор не завершён"
     if stale:
         row["message"] += f" · устарели {stale} поз."
-    row["warning"] |= row["incomplete"] or bool(stale)
+    if missing_warn:
+        row["message"] += f" · нет {missing} поз."
+    row["warning"] |= row["incomplete"] or bool(stale) or missing_warn
 
 
 def last_rebuild(path, now=None):
@@ -77,7 +81,7 @@ def mirror(folder, now=None):
         try:
             data.download_newer(data.FEED_URL.rsplit("/", 1)[0] + "/" + name + ".json",
                                 path, version, stamp, loader, strict=True, https_only=True, public=True,
-                                min_stamp=now - 2 * build_feed.RUN_EVERY if name == "stats" else None)
+                                min_stamp=now - 2 * build_feed.RUN_EVERY if name == "stats" else None, now=now)
         except Exception as e:
             errors[name] = type(e).__name__
     if fixed_now is None:

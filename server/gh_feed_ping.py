@@ -55,7 +55,7 @@ def _post_deploy_flag_only(connection, run_id, headers):
     if not isinstance(jobs, list):
         return False
     build_ok = False
-    flag_failed = False
+    deploy_flag_only = False
     for job in jobs:
         if not isinstance(job, dict):
             continue
@@ -63,12 +63,24 @@ def _post_deploy_flag_only(connection, run_id, headers):
             build_ok = True
         elif job.get("name") == "deploy":
             steps = job.get("steps") if isinstance(job.get("steps"), list) else []
+            dict_steps = [step for step in steps if isinstance(step, dict)]
             flag_failed = any(
-                isinstance(step, dict) and step.get("name") == POST_DEPLOY_FLAG_STEP
-                and step.get("conclusion") == "failure"
-                for step in steps
+                step.get("name") == POST_DEPLOY_FLAG_STEP and step.get("conclusion") == "failure"
+                for step in dict_steps
             )
-    return build_ok and flag_failed
+            other_failed = any(
+                step.get("name") != POST_DEPLOY_FLAG_STEP
+                and step.get("conclusion") in ("failure", "cancelled", "timed_out")
+                for step in dict_steps
+            )
+            deploy_ok = any(
+                isinstance(step.get("name"), str)
+                and ("deploy to github pages" in step["name"].lower() or "actions/deploy-pages" in step["name"].lower())
+                and step.get("conclusion") == "success"
+                for step in dict_steps
+            )
+            deploy_flag_only = flag_failed and not other_failed and deploy_ok
+    return build_ok and deploy_flag_only
 
 
 def _recent_run_reason(headers, now):

@@ -155,8 +155,11 @@ def ability_picks(events, tree, abilities):
 
 def starting_items(player, items):
     """Reconcile purchases at/before the horn with the first inventory (including duplicates)."""
-    stats = player.get("stats") or {}
-    purchases = stats.get("itemPurchases") or (player.get("playbackData") or {}).get("purchaseEvents") or []
+    stats = player.get("stats") if isinstance(player.get("stats"), dict) else {}
+    playback = player.get("playbackData") if isinstance(player.get("playbackData"), dict) else {}
+    purchases = stats.get("itemPurchases") or playback.get("purchaseEvents") or []
+    if not isinstance(purchases, list):
+        purchases = []
     bought, later = Counter(), set()
     for event in purchases:
         if not isinstance(event, dict) or event.get("itemId") not in items:
@@ -168,12 +171,13 @@ def starting_items(player, items):
             bought[event["itemId"]] += 1
         elif ev_time <= LATER_WINDOW:
             later.add(event["itemId"])
-    reports = stats.get("inventoryReport") or []
-    if not bought or not reports or not isinstance(reports[0], dict):
+    reports = stats.get("inventoryReport")
+    if not bought or not isinstance(reports, list) or not reports or not isinstance(reports[0], dict):
         return []  # cannot distinguish sold/refunded items without the opening snapshot
     result, required, total_cost = [], Counter(), 0
     for slot in SLOTS:
-        item = (reports[0].get(slot) or {}).get("itemId")
+        cell = reports[0].get(slot)
+        item = cell.get("itemId") if isinstance(cell, dict) else None
         if item is None or item in EXCLUDED_ITEMS:
             continue
         if item not in items:
@@ -207,8 +211,11 @@ def starting_items(player, items):
 
 def observations(match, catalog, trees):
     """Extract anonymous samples once per match. Positions are STRATZ's actual roles."""
-    for player in match.get("players") or []:
-        if not player:
+    players = match.get("players")
+    if not isinstance(players, list):
+        return
+    for player in players:
+        if not isinstance(player, dict):
             continue
         hero = player.get("heroId")
         pos = stratz.POSITIONS.get(player.get("position"))
@@ -247,8 +254,11 @@ def summarize(rows, tree, abilities, now, items=None, min_games=1):
         return sum((items.get(i) or (None, None, 0))[2] or 0 for i in seq)
 
     def top(table, count, *, by_cost=False):
+        candidates = list(table.items())
+        if min_games >= 2:
+            candidates = [(k, v) for k, v in candidates if v.total() >= 2] or candidates
         return sorted(
-            table.items(),
+            candidates,
             key=lambda pair: (-pair[1].total(), -pair[1][1], -(cost_of(pair[0]) if by_cost else 0), pair[0]),
         )[:count]
 
@@ -336,7 +346,7 @@ class Client:
                 break
             if attempt < 2:
                 time.sleep(stratz.BUSY_PAUSE)
-        result = answer.get("data")
+        result = answer.get("data") if isinstance(answer, dict) else None
         if not isinstance(result, dict) or not result or (answer.get("errors") and not any(result.values())):
             raise stratz.StratzError("no usable GraphQL response")
         return result
@@ -444,7 +454,10 @@ def opendota_ids(hero, now, limit=800):
         time.sleep(delay)
         try:
             with urllib.request.urlopen(request, timeout=35) as resp:
-                rows = json.load(resp)["rows"]
+                payload = json.load(resp)
+            if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list):
+                raise ValueError("unexpected OpenDota Explorer payload")
+            rows = payload["rows"]
             # Even a short first batch should span the week. STRATZ may still be processing recent games.
             groups = [[] for _ in days]
             recent = []
@@ -482,7 +495,7 @@ def opendota_ids(hero, now, limit=800):
             if attempt == 2:
                 raise
             delay = max(EXPLORER_PAUSE, stratz._retry_pause(exc, default=61 if exc.code == 429 else 10))
-        except (OSError, http.client.HTTPException, json.JSONDecodeError):
+        except (OSError, http.client.HTTPException, ValueError):
             if attempt == 2:
                 raise
             delay = EXPLORER_PAUSE
@@ -579,6 +592,8 @@ def aggregate(db, catalog, trees, now, contributions=None, *, min_games=1, inclu
             order, start, picks = map(json.loads, (skills, items, talents))
             if not all(a in catalog["abilities"] for a in order) or any(a not in trees[hero] for a in picks):
                 continue
+            if order and not _valid_order(order, trees[hero]):
+                order = []
             if not all(i in catalog["items"] for i in start):
                 start = []
             if not (order or start or picks):
@@ -699,7 +714,7 @@ def publish(db, catalog, trees, out, now, previous=None, *, min_games=TARGET_GAM
                            and heroes.get(h, {}).get(p, {}).get("start"))]
         print(f"Missing skill orders or starting items for {len(missing)} roles: {missing[:40]}")
         return False
-    if previous is not None and not contributions.keys() - previous:
+    if previous is not None and Path(out).is_file() and not contributions.keys() - previous:
         print("No new contributing matches, keeping the existing file")
         return False
     counts = dict(Counter(contributions.values()))
@@ -764,7 +779,10 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
         except stratz.StratzError as exc:
             print(f"STRATZ request failed: {type(exc).__name__}")
             print(f"STRATZ requests: {client.calls} this run, {client.used()} today", flush=True)
-            return False
+            current = {mid for (mid,) in db.execute("SELECT id FROM games WHERE started IS NOT NULL")}
+            if not (current - previous) and Path(out).is_file():
+                return False
+            return publish(db, catalog, trees, out, int(time.time()), previous, min_games=min_games)
         print(f"STRATZ requests: {client.calls} this run, {client.used()} today", flush=True)
         return publish(db, catalog, trees, out, int(time.time()), previous, min_games=min_games)
 

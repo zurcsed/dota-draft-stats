@@ -47,11 +47,12 @@ GitHub Pages публикует статистику каждые шесть ч�
 | Файл | Назначение |
 | --- | --- |
 | `build_feed.py` | собирает и проверяет все пять файлов для GitHub Pages |
-| `data.py`, `stratz.py`, `paths.py` | загрузка и разбор статистики (общие с программой) |
+| `data.py`, `stratz.py`, `paths.py`, `names_ru.py` | загрузка, разбор статистики и русские названия (общие с программой) |
 | `builds.py` | предметы и нетворс из STRATZ |
 | `hybrid_builds.py`, `protracker.py` | сбор и чтение раскачек, талантов и стартовых закупов в формате `protracker.json` |
+| `draft_prediction.py`, `train_draft_prediction.py` | расчёт и чтение таблицы прогноза драфта `draft_prediction.json` |
 | `carnival_sync.py`, `dark_carnival.py` | обновление и проверка справочника Балагана |
-| `feed_mirror.py` | резервные копии, пересчёт статистики при сбое и отчёт `health.json` |
+| `feed_mirror.py`, `freshness.py` | резервные копии, проверка свежести, пересчёт статистики при сбое и отчёт `health.json` |
 | `valve_collect.py`, `valve_export.py`, `valve_stats.py` | сбор матчей Valve и расчёт статистики |
 | `launch_count.py` | счётчик: номер установки и версия раз в сутки при запущенной Dota, без IP |
 | `server/` | установка сборщика на сервер (Ubuntu, systemd) |

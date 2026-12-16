@@ -194,7 +194,7 @@ def fetch_constants():
     parts = {entry["id"]: [ids[c] for c in entry.get("components") or [] if c in ids]
              for entry in recipes.values() if "id" in entry}
     charges = {entry["id"]: entry["charges"] for entry in recipes.values()
-               if "id" in entry and entry.get("qual") == "consumable" and isinstance(entry.get("charges"), int)}
+               if "id" in entry and entry.get("qual") == "consumable" and type(entry.get("charges")) is int}
     items = {i["id"]: [i["name"], i["displayName"], (i["stat"] or {}).get("cost") or 0, parts.get(i["id"], []),
                        charges.get(i["id"], 0)]
              for i in answer["items"] if i.get("name")}
@@ -260,7 +260,7 @@ def valid_builds(raw, now=None):
     if not all(isinstance(item, list) and len(item) >= 4 and isinstance(item[0], str)
                and _number(item[2]) and (isinstance(item[1], str) or item[1] is None and not item[2])
                and isinstance(item[3], list) and all(type(part) is int for part in item[3])
-               and (len(item) == 4 or type(item[4]) in (int, bool))
+               and (len(item) == 4 or (type(item[4]) is int and item[4] >= 0) or item[4] is False)
                for item in raw["items"].values()):
         return False
     if not all(isinstance(ability, list) and len(ability) >= 3 and isinstance(ability[0], str)

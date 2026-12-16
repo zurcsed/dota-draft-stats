@@ -301,17 +301,22 @@ def describe(build, abilities, items):
     def item(i):
         return items.get(i, ["", f"#{i}"])[1]
 
-    lines = [f"{build['games']} games, win {build['win_rate']:.1%}, last {build['days']} days, patch {build['patch']}"]
+    def pct(value, fmt=".1%"):
+        return f"{value:{fmt}}" if value is not None else "n/a"
+
+    lines = [f"{build['games']} games, win {pct(build.get('win_rate'))}, last {build.get('days')} days, patch {build.get('patch')}"]
     for n, skill in enumerate(build["skills"], 1):
         lines.append(f"skills {n}: " + " > ".join(ability(a) for a in skill["order"])
-                     + f"  ({skill['games']} games, {skill['share']:.0%}, win {skill['win_rate']:.1%})")
+                     + f"  ({skill['games']} games, {pct(skill.get('share'), '.0%')}, win {pct(skill.get('win_rate'))})")
     for tier in build["talents"]:
         lines.append(f"talent {tier['level']}: " + " | ".join(
-            f"{o['name']} {o['share']:.0%} win {o['win_rate']:.1%}" for o in tier["options"] if o["win_rate"] is not None))
+            f"{o['name']} {pct(o.get('share'), '.0%')} win {pct(o.get('win_rate'))}"
+            for o in tier["options"] if o.get("win_rate") is not None))
     for start in build["start"][:1]:
-        lines.append("start: " + ", ".join(item(i) for i in start["items"]) + f" ({start['games']} games, win {start['win_rate']:.1%})")
+        lines.append("start: " + ", ".join(item(i) for i in start["items"])
+                     + f" ({start['games']} games, win {pct(start.get('win_rate'))})")
     lines.append("items: " + ", ".join(f"{item(row['item'])} {row['minute']:.0f} min {row['share']:.0%}"
-                                       for row in build["items"] if row["share"] >= 0.15))
+                                       for row in build.get("items") or () if row["share"] >= 0.15))
     return lines
 
 

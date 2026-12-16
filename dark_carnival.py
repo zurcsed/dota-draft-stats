@@ -217,10 +217,27 @@ def hero_upgrade_sets(hero_id, budget, bundle=None):
         pos = budgets.index(budget)
         if pos > 0:
             prev_plan = plans.get(str(budgets[pos - 1])) or {}
+    def _node_set(nodes):
+        if not isinstance(nodes, (list, tuple, set)):
+            return set()
+        out = set()
+        for x in nodes:
+            if type(x) is bool or isinstance(x, float):
+                continue
+            try:
+                out.add(int(x))
+            except (TypeError, ValueError):
+                continue
+        return out
+
     taken, added = {}, {}
+    if not isinstance(cur_plan, dict):
+        return taken, added
+    if not isinstance(prev_plan, dict):
+        prev_plan = {}
     for bid, nodes in cur_plan.items():
-        cur_set = set(int(x) for x in (nodes or ()))
-        prev_set = set(int(x) for x in (prev_plan.get(bid) or ()))
+        cur_set = _node_set(nodes)
+        prev_set = _node_set(prev_plan.get(bid))
         t_set = cur_set & prev_set
         a_set = cur_set - prev_set
         if t_set:

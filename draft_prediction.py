@@ -156,6 +156,6 @@ def load(path=None):
     if path is not None:
         return _load(path)
     if not paths.FROZEN:
-        return _load(MODEL_FILE)
+        return _load(MODEL_FILE) or load_weekly(BUNDLED_FILE)
     local, bundled = load_weekly(MODEL_FILE), load_weekly(BUNDLED_FILE)
     return max(filter(None, (local, bundled)), key=lambda model: model.fetched_at, default=None)

@@ -126,8 +126,12 @@ def token():
 
 def _busy(answer):
     """STRATZ answered, but only that its statistics are busy for a moment."""
-    errors = answer.get("errors") or []
-    return bool(errors) and all("temporarily unavailable" in e.get("message", "") for e in errors)
+    if not isinstance(answer, dict):
+        return False
+    errors = answer.get("errors")
+    return (isinstance(errors, list) and bool(errors)
+            and all(isinstance(e, dict) and isinstance(e.get("message"), str)
+                    and "temporarily unavailable" in e["message"] for e in errors))
 
 
 def _query(query, retries=3):
@@ -136,8 +140,16 @@ def _query(query, retries=3):
         if not _busy(answer) or attempt == BUSY_RETRIES:
             break
         time.sleep(BUSY_PAUSE)
-    if answer.get("errors"):
-        raise StratzError("STRATZ: " + "; ".join(e.get("message", "?") for e in answer["errors"]))
+    if not isinstance(answer, dict):
+        raise StratzError("STRATZ: неожиданный ответ")
+    errors = answer.get("errors")
+    if errors:
+        if isinstance(errors, list):
+            messages = [str(e.get("message") or "?") if isinstance(e, dict) else str(e) for e in errors]
+            raise StratzError("STRATZ: " + "; ".join(messages))
+        raise StratzError(f"STRATZ: {errors}")
+    if not isinstance(answer.get("data"), dict):
+        raise StratzError("STRATZ: пустой ответ")
     return answer["data"]
 
 
@@ -170,7 +182,7 @@ def _post(query, retries, before_request=None):
             if e.code in (401, 403):
                 raise StratzError("STRATZ не принял ключ (проверь STRATZ_TOKEN)") from None
             raise StratzError(f"STRATZ ответил HTTP {e.code}") from None
-        except (urllib.error.URLError, TimeoutError, http.client.HTTPException, json.JSONDecodeError) as e:
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
             if last:
                 raise StratzError(f"STRATZ не ответил: {e}") from None
             time.sleep(5)

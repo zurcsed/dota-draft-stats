@@ -93,10 +93,14 @@ class HeroData:
         self.bracket = raw.get("bracket")
         self.valve = raw.get("valve")  # period of our own Valve numbers, if they replaced STRATZ's
         self.format = raw.get("format", 1)
-        self.via_feed = bool(raw.get("downloaded_at"))
+        downloaded = raw.get("downloaded_at")
+        self.via_feed = downloaded is not None
         self.bundled = bool(raw.get("bundled"))
         self.feed_location = raw.get("feed_location", "")
-        self.downloaded_at = raw.get("downloaded_at", self.fetched_at)
+        if downloaded is not None:
+            self.downloaded_at = downloaded if valid_stamp(downloaded) else 0
+        else:
+            self.downloaded_at = self.fetched_at
         self.heroes = {int(i): h for i, h in raw["heroes"].items()}
         self.matchups = _int_keys(raw["matchups"])
         self.synergy = _int_keys(raw.get("synergy", {}))
@@ -166,7 +170,10 @@ def _usable_valve(stats, now=None):
                 or stats["matches"] < VALVE_MIN_MATCHES or not isinstance(stats.get("base"), dict)
                 or len(stats["base"]) < 100 or not isinstance(stats.get("matchups"), dict)
                 or not stats["matchups"] or not valid_stamp(stats.get("to"), now)
-                or now - stats["to"] > VALVE_MAX_AGE):
+                or now - stats["to"] > VALVE_MAX_AGE
+                or not valid_stamp(stats.get("from"), now) or stats["from"] > stats["to"]
+                or type(stats.get("days")) is not int or stats["days"] <= 0
+                or not valid_stamp(stats.get("built_at"), now)):
             return None
     except (KeyError, TypeError):
         return None
@@ -306,7 +313,7 @@ def download_shared(name, path, file_format, have_at=0, check=None, *, https_onl
 
 
 def download_newer(url, path, file_format, have_at=0, check=None, strict=False, *, https_only=False, public=False,
-                   min_stamp=None):
+                   min_stamp=None, now=None):
     """Save the JSON file at `url` to `path` when it has `file_format` and is newer ("fetched_at") than
     `have_at`; True if it did. A file of another format (a newer program's) is left alone. `check(path)`
     reads the downloaded copy back: a file it can't read (None or an error) replaces nothing.
@@ -323,7 +330,7 @@ def download_newer(url, path, file_format, have_at=0, check=None, strict=False, 
         if strict:
             raise ValueError("файл данных другой версии — обнови программу")
         return False
-    saved = save_newer(raw, path, have_at, check, strict, public=public)
+    saved = save_newer(raw, path, have_at, check, strict, public=public, now=now)
     if min_stamp is not None and raw["fetched_at"] < min_stamp:
         raise StaleFeed(raw["fetched_at"], saved)
     return saved
