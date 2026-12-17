@@ -23,7 +23,7 @@ import stratz
 
 DAY = 86400
 WINDOW = 14 * DAY
-NEGATIVE_RECHECK = 6 * 3600
+NEGATIVE_RECHECK = 24 * 3600
 BATCH = 20
 OPENDOTA_HERO_BATCH = 12
 RUN_DEADLINE = 25 * 60
@@ -34,7 +34,8 @@ COLLECTION_TARGET = 100  # targeted per-hero sampling goal for rare roles
 TARGET_WINDOW_MATCHES = 70_000
 STEADY_RUN_BUDGET = 75
 PATCH_MIN_GAMES = 200
-BULK_LAG = 6 * 3600
+BULK_LAG = 12 * 3600
+BULK_STALE_AGE = 48 * 3600
 BULK_DAY_LIMIT = 4000
 MAX_BULK_EXPLORER_CALLS = 6
 OPENDOTA_CHUNK_DAYS = 7
@@ -87,7 +88,7 @@ def _valid_order(order, tree):
     if len(order) != 10 or not all(order):
         return False
     counts, tiers = Counter(), Counter()
-    for aid in order:
+    for idx, aid in enumerate(order):
         counts[aid] += 1
         if aid in tree:
             tier = tree.index(aid) // 2
@@ -97,6 +98,8 @@ def _valid_order(order, tree):
         else:
             limit = 7 if aid in INVOKER_ORBS else 4
             if counts[aid] > limit:
+                return False
+            if aid not in INVOKER_ORBS and counts[aid] > (idx // 2) + 1:
                 return False
     return True
 
@@ -499,11 +502,14 @@ def _explorer_query(sql):
 
 
 def opendota_bulk_ids(now, needed, seen=(), *, max_calls=MAX_BULK_EXPLORER_CALLS,
-                      day_limit=BULK_DAY_LIMIT, deadline=None):
-    """Fetch unbiased Divine 1+ match IDs day-by-day backward, over-fetching 2x to prefer higher ranks."""
+                      day_limit=BULK_DAY_LIMIT, deadline=None, min_start=None):
+    """Fetch unbiased Divine 1+ (match_id, start_time) pairs day-by-day backward, over-fetching 2x to prefer higher ranks."""
     if needed <= 0 or max_calls <= 0 or day_limit <= 0:
         return []
-    window_start, window_end = int(now - WINDOW), int(now - BULK_LAG)
+    window_start = int(now - WINDOW)
+    if type(min_start) in (int, float) and math.isfinite(min_start):
+        window_start = max(window_start, int(min_start))
+    window_end = int(now - BULK_LAG)
     if window_end < window_start:
         return []
     seen_set = seen if isinstance(seen, (set, frozenset)) else set(seen)
@@ -521,7 +527,7 @@ def opendota_bulk_ids(now, needed, seen=(), *, max_calls=MAX_BULK_EXPLORER_CALLS
         try:
             rows = _explorer_query(sql)
         except ExplorerDailyLimit as exc:
-            ordered = [mid for _, _, mid in sorted(unseen.values(), reverse=True)][:needed]
+            ordered = [(mid, started) for _, started, mid in sorted(unseen.values(), reverse=True)][:needed]
             raise ExplorerDailyLimit(ordered) from exc
         calls += 1
         for row in rows:
@@ -535,7 +541,7 @@ def opendota_bulk_ids(now, needed, seen=(), *, max_calls=MAX_BULK_EXPLORER_CALLS
             if window_start <= started <= window_end and rank >= 70 and mid not in seen_set and mid not in unseen:
                 unseen[mid] = (rank, started, mid)
         day_end = day_start - 1
-    return [mid for _, _, mid in sorted(unseen.values(), reverse=True)][:needed]
+    return [(mid, started) for _, started, mid in sorted(unseen.values(), reverse=True)][:needed]
 
 
 def _opendota_hero_sql(hero, chunk_days, end, per_day):
@@ -547,11 +553,16 @@ def _opendota_hero_sql(hero, chunk_days, end, per_day):
         f"ORDER BY start_time DESC LIMIT {per_day})" for day in chunk_days)
 
 
-def opendota_ids(hero, now, limit=800):
+def opendota_ids(hero, now, limit=800, *, min_start=None):
     # A full-window sort times out on popular heroes. Bound each daily scan in <=7-day Explorer chunks.
     if limit <= 0:
         return []
     start, end = int(now - WINDOW), int(now - 3 * 3600)
+    has_min_start = type(min_start) in (int, float) and math.isfinite(min_start)
+    if has_min_start:
+        start = max(start, int(min_start))
+    if end < start:
+        return []
     days = list(range(start, end + 1, DAY))
     if not days:
         return []
@@ -578,7 +589,10 @@ def opendota_ids(hero, now, limit=800):
     def finalize():
         daily = [sorted(group, reverse=True) for group in reversed(groups)]
         ordered = [row for batch in zip_longest(*daily) for row in batch if row]
-        ordered.extend(sorted(recent, reverse=True))
+        if has_min_start:
+            ordered = sorted(recent, reverse=True) + ordered
+        else:
+            ordered.extend(sorted(recent, reverse=True))
         return list(dict.fromkeys(mid for _, _, mid in ordered))[:limit]
 
     for idx, chunk in enumerate(chunks):
@@ -821,8 +835,14 @@ def _sufficient_coverage(jobs, catalog, heroes):
             and covered_heroes >= math.ceil(len(catalog["heroes"]) * 0.95))
 
 
+def _budget_error(client):
+    if getattr(client, "run_limit", None) is not None and client.calls >= client.run_limit and client.used() < client.limit:
+        return RunBudgetExceeded()
+    return BudgetExceeded()
+
+
 def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_batch=OPENDOTA_HERO_BATCH,
-               patch_min=None, explorer_exhausted=False):
+               patch_min=None, min_start=None, explorer_exhausted=False):
     candidates = {}
     exhausted = explorer_exhausted
     for target, extra in ((COLLECTION_TARGET, 40), (TARGET_GAMES, 60), (5, 100), (2, 160), (1, 300)):
@@ -831,7 +851,7 @@ def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_b
             return
         remaining = client.remaining()
         if remaining <= 0:
-            raise BudgetExceeded
+            raise _budget_error(client)
         thin = thin_roles(jobs, role_counts(client.db, catalog, now, patch_min=patch_min), target)
         if not thin:
             break
@@ -845,14 +865,15 @@ def supplement(client, jobs, seen, catalog, trees, now, *, deadline=None, hero_b
                 print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
                 return
             if client.remaining() <= 0:
-                raise BudgetExceeded
+                raise _budget_error(client)
             for hero in hero_group:
                 if deadline is not None and time.monotonic() >= deadline:
                     print("OpenDota: soft deadline reached, proceeding to publish", flush=True)
                     return
                 if hero not in candidates and not exhausted:
                     try:
-                        candidates[hero] = opendota_ids(hero, now)
+                        candidates[hero] = (opendota_ids(hero, now, min_start=min_start)
+                                            if min_start is not None else opendota_ids(hero, now))
                     except ExplorerDailyLimit as exc:
                         print("OpenDota daily limit reached, using already collected candidates", flush=True)
                         if exc.partial:
@@ -953,7 +974,7 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
             received, tried = download(client, high, seen, catalog, trees, now, stale=stale, deadline=deadline)
             print(f"Priority Valve games: {received}/{tried} received", flush=True)
 
-            active_patch, _ = detect_active_patch(db, now)
+            active_patch, earliest_patch = detect_active_patch(db, now)
             rem = client.remaining()
             if rem >= 2 and (deadline is None or time.monotonic() < deadline):
                 active_count = active_match_count(db, now, patch_min=active_patch)
@@ -961,7 +982,8 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
                 bulk_reqs = min(STEADY_RUN_BUDGET, max_bulk_reqs) if active_count >= TARGET_WINDOW_MATCHES else max_bulk_reqs
                 bulk_ids = []
                 try:
-                    bulk_ids = opendota_bulk_ids(now, bulk_reqs * BATCH, seen, deadline=deadline)
+                    bulk_ids = opendota_bulk_ids(now, bulk_reqs * BATCH, seen, deadline=deadline,
+                                                 min_start=earliest_patch)
                 except ExplorerDailyLimit as exc:
                     print("OpenDota daily limit reached during bulk scan, using collected candidates", flush=True)
                     bulk_ids = exc.partial
@@ -969,13 +991,22 @@ def collect(catalog, out, db_path=DB_FILE, mmr_path=MMR_FILE, *, min_games=TARGE
                 except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as exc:
                     print(f"OpenDota bulk scan failed: {type(exc).__name__}, HTTP {getattr(exc, 'code', '-')}")
                 if bulk_ids:
-                    brec, btr = download(client, ((mid, "opendota") for mid in bulk_ids), seen,
-                                         catalog, trees, now, deadline=deadline, max_requests=bulk_reqs)
+                    bulk_candidates, bulk_stale = [], set()
+                    for item in bulk_ids:
+                        if isinstance(item, tuple):
+                            mid, started = item
+                            if type(started) in (int, float) and math.isfinite(started) and started <= now - BULK_STALE_AGE:
+                                bulk_stale.add(mid)
+                        else:
+                            mid = item
+                        bulk_candidates.append((mid, "opendota"))
+                    brec, btr = download(client, bulk_candidates, seen, catalog, trees, now,
+                                         stale=bulk_stale, deadline=deadline, max_requests=bulk_reqs)
                     print(f"Bulk Divine+ games: {brec}/{btr} received (window={active_count})", flush=True)
-                    active_patch, _ = detect_active_patch(db, now)
+                    active_patch, earliest_patch = detect_active_patch(db, now)
 
             supplement(client, jobs, seen, catalog, trees, now, deadline=deadline,
-                       patch_min=active_patch, explorer_exhausted=explorer_exhausted)
+                       patch_min=active_patch, min_start=earliest_patch, explorer_exhausted=explorer_exhausted)
             active_patch, _ = detect_active_patch(db, now)
             unbiased = aggregate(db, catalog, trees, now, min_games=min_games, include_guide=False,
                                  patch_min=active_patch)
