@@ -182,11 +182,20 @@ def _note_downloads(db):
         time.sleep(DOWNLOADS_EVERY)
 
 
+class _Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """Suppress stdlib banner that prints client_address (IP/port) to stderr/journald."""
+        exc_type = sys.exc_info()[0]
+        if exc_type is None or issubclass(exc_type, (ConnectionError, TimeoutError, OSError)):
+            return
+        print(f"request error: {exc_type.__name__}", file=sys.stderr, flush=True)
+
+
 def serve(port=PORT, db=DB):
     Path(db).parent.mkdir(parents=True, exist_ok=True)
     _Handler.db = db
     threading.Thread(target=_note_downloads, args=(db,), daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", port), _Handler).serve_forever()
+    _Server(("0.0.0.0", port), _Handler).serve_forever()
 
 
 if __name__ == "__main__":

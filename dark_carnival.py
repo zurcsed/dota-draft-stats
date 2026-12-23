@@ -13,11 +13,8 @@ import names_ru
 import paths
 
 FORMAT = 4
-REFRESH = 24 * 3600  # daily refresh from @KSGDOTA_bot via shared feed
 CACHE_FILE = paths.CACHE / "dark_carnival.json"
 CATALOG_FILE = paths.BUNDLED / "assets" / "dark_carnival.json"
-PROGRESS_FILE = paths.CACHE / "carnival_progress.json"
-TIER_ORDER = {"S": 0, "A": 1, "B": 2, "C": 3, "N": 4}
 ITEM_SLOTS = (
     "slot0", "slot1", "slot2", "slot3", "slot4", "slot5",
     "backpack0", "backpack1", "backpack2", "neutral0",
@@ -257,16 +254,6 @@ def hero_guide(hero_id, bundle=None):
     return None
 
 
-def hero_by_slug(slug, bundle=None):
-    if not slug:
-        return None
-    data = bundle or load()
-    for entry in data.get("heroes", ()):
-        if entry.get("slug") == slug:
-            return entry
-    return None
-
-
 def owned_items(gsi_items):
     """Set of raw GSI item names (e.g. 'item_power_treads', 'item_dc_spell_prism')."""
     if not isinstance(gsi_items, dict):
@@ -301,22 +288,3 @@ def upgrades(bundle=None):
     """Return the Dark Carnival «Прокачка» 8x8 upgrade tree from dark_carnival.json."""
     data = bundle or load()
     return data.get("upgrades") or {}
-
-
-def load_progress(path=None):
-    target = Path(path) if path else PROGRESS_FILE
-    try:
-        raw = json.loads(target.read_text(encoding="utf-8"))
-        if isinstance(raw, dict):
-            return raw
-    except (OSError, ValueError):
-        pass
-    return {"checked": {}, "budget": "15-19", "diff": 2}
-
-
-def save_progress(progress, path=None):
-    target = Path(path) if path else PROGRESS_FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(progress, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(target)
